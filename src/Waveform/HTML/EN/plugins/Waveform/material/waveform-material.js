@@ -90,11 +90,12 @@
     function addStyle() {
         var css = document.createElement("style");
         css.textContent =
-            // visa traka, malo ispod reda sa formatom fajla (razmak), a vreme levo i desno se spusta za
-            // isto toliko da ostane u sredini talasa; dugmici ispod se ne pomeraju
-            ".pbar.wf-on, .msk-is-non-touch .pbar.wf-on:hover { height: 20px !important; margin-top: 5px !important; margin-bottom: 0 !important;" +
-            " background: transparent !important; border-radius: 0; }" +
-            "body.wf-np .np-pos, body.wf-np .np-duration { transform: translateY(7px); }" +
+            // talas 40 px: raste navise (red sa formatom fajla se podize za isto toliko, razmak od 5 px do
+            // talasa ostaje), donja ivica i dugmici ispod ostaju gde su bili; vreme levo i desno u sredini talasa
+            ".pbar.wf-on, .msk-is-non-touch .pbar.wf-on:hover { height: 40px !important; margin-top: 5px !important; margin-bottom: 0 !important;" +
+            " transform: translateY(-20px); background: transparent !important; border-radius: 0; }" +
+            "body.wf-np .np-tech { transform: translateY(-20px); }" +
+            "body.wf-np .np-pos, body.wf-np .np-duration { transform: translateY(-3px); }" +
             ".pbar.wf-on .value, .pbar.wf-on .buffer { opacity: 0 !important; }" +
             ".pbar .wf-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; display: none; }" +
             ".pbar.wf-on .wf-canvas { display: block; }";
