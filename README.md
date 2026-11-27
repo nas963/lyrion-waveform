@@ -1,0 +1,42 @@
+# Waveform for Lyrion Music Server
+
+Computes the waveform of every track in the local library, the way Roon does, so a screen can draw it as soon as a track starts.
+
+- **Background scan.** The plugin goes through the whole library one track at a time, at low priority (`nice`, `ionice`). PCM files go first and DSD goes last, because DSD is much slower to decode. On a large library the first pass can take days. After that, only new and changed tracks are computed.
+- **Playing tracks go first.** When a track starts, its waveform and the next track's waveform are computed before anything else, even with the scan turned off. A 16/44.1 FLAC takes about a second, and a 24/192 track takes a few seconds.
+- **Storage.** Waveforms are kept in `<cachedir>/waveform.db` (SQLite, about 1.6 KB per track). Each one is stored with the file's mtime and size, so a changed file is computed again.
+- **Formats.** Decoding uses the `sox` that ships with LMS. Supported formats are FLAC, WAV, AIFF, MP3, Ogg, Opus, DSF and DFF, including tracks from cue sheets. ALAC, AAC, APE and WavPack are skipped for now. Streaming services are not supported.
+
+Settings (Settings > Plugins > Waveform) let you turn the scan on or off, show how many tracks are done, and delete all waveforms so they are computed again.
+
+## Using it
+
+[Cast Now Playing](https://github.com/nas963/lyrion-cast-nowplaying) 0.5+ draws the waveform in place of the progress bar on the TV.
+
+JSON-RPC:
+
+```
+["waveform", "get", "url:file:///music/..."]   -> points, peak[], rms[] (0..1000)  or  error: not_ready
+["waveform", "get", "track_id:123"]
+["waveform", "status"]                         -> done, failed, total, scan, scan_done, running
+```
+
+`get` on a track without a waveform puts it at the front of the queue. When a waveform is stored, the plugin sends the notification `waveform ready <url>`.
+
+## Install
+
+In LMS, go to Settings > Plugins and add this repository URL at the bottom of the page:
+
+```
+https://nas963.github.io/lyrion-waveform/repo.xml
+```
+
+Then enable **Waveform** and restart LMS.
+
+## Development
+
+- `tools/run-tests.sh` runs the tests. Run it on the server: DBD::SQLite and sox are taken from LMS.
+- `tools/deploy-dev.sh` copies the plugin to the dev server.
+- `tools/build-release.py <version>` builds the release zip and `repo.xml`.
+
+License: GPL-2.0.

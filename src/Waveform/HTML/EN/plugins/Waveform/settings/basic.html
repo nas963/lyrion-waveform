@@ -1,0 +1,27 @@
+[% PROCESS settings/header.html %]
+
+	[% WRAPPER setting title="PLUGIN_WAVEFORM_SCAN" desc="PLUGIN_WAVEFORM_SCAN_DESC" %]
+		<input type="checkbox" name="pref_scan" id="pref_scan" value="1" [% IF prefs.pref_scan %]checked[% END %]>
+		<label for="pref_scan">[% "PLUGIN_WAVEFORM_SCAN_ON" | string %]</label>
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_WAVEFORM_STATUS" desc="PLUGIN_WAVEFORM_STATUS_DESC" %]
+		[% IF !waveStatus.sox %]
+		<div>[% "PLUGIN_WAVEFORM_NO_SOX" | string %]</div>
+		[% ELSE %]
+		<div>[% "PLUGIN_WAVEFORM_DONE" | string %]: [% waveStatus.done %] / [% waveStatus.total %] ([% waveStatus.percent %]%)[% IF waveStatus.failed %], [% "PLUGIN_WAVEFORM_FAILED" | string %]: [% waveStatus.failed %][% END %]</div>
+		<div>
+			[% IF waveStatus.running_path %][% "PLUGIN_WAVEFORM_NOW" | string %]: [% waveStatus.running_path | html %]
+			[% ELSIF waveStatus.scan_done %][% "PLUGIN_WAVEFORM_ALL_DONE" | string %]
+			[% ELSIF !waveStatus.scan %][% "PLUGIN_WAVEFORM_SCAN_OFF" | string %]
+			[% ELSE %][% "PLUGIN_WAVEFORM_IDLE" | string %][% END %]
+		</div>
+		[% END %]
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_WAVEFORM_CLEAR" desc="PLUGIN_WAVEFORM_CLEAR_DESC" %]
+		<input type="checkbox" name="clearAll" id="clearAll" value="1">
+		<label for="clearAll">[% "PLUGIN_WAVEFORM_CLEAR_ON" | string %]</label>
+	[% END %]
+
+[% PROCESS settings/footer.html %]

@@ -1,0 +1,67 @@
+PLUGIN_WAVEFORM
+	EN	Waveform
+	SR	Talasni oblik
+
+PLUGIN_WAVEFORM_DESC
+	EN	Computes the waveform of every track in the local library in the background (like Roon), so players and screens can show it as soon as a track starts.
+	SR	U pozadini računa talasni oblik svake pesme iz lokalne biblioteke (kao Roon), da bi plejeri i ekrani mogli da ga prikažu čim pesma krene.
+
+PLUGIN_WAVEFORM_SCAN
+	EN	Library scan
+	SR	Skeniranje biblioteke
+
+PLUGIN_WAVEFORM_SCAN_DESC
+	EN	Goes through the whole library, one track at a time at low priority, PCM files first and DSD last. The first pass over a large library can take days; after that only new and changed tracks are done. A track that starts playing, and the next one in the playlist, always go first, even with the scan off.
+	SR	Prolazi kroz celu biblioteku, pesmu po pesmu, niskim prioritetom, prvo PCM fajlove pa DSD. Prvi prolaz kroz veliku biblioteku može da traje danima; posle toga se rade samo nove i promenjene pesme. Pesma koja krene da svira, i sledeća u plejlisti, uvek idu prve, i kad je skeniranje isključeno.
+
+PLUGIN_WAVEFORM_SCAN_ON
+	EN	Scan the library in the background
+	SR	Skeniraj biblioteku u pozadini
+
+PLUGIN_WAVEFORM_STATUS
+	EN	Status
+	SR	Stanje
+
+PLUGIN_WAVEFORM_STATUS_DESC
+	EN	Tracks with a waveform out of all local tracks in a supported format (FLAC, WAV, AIFF, MP3, Ogg, Opus, DSF, DFF). Reload the page to refresh.
+	SR	Pesme sa talasom od svih lokalnih pesama u podržanom formatu (FLAC, WAV, AIFF, MP3, Ogg, Opus, DSF, DFF). Osvežite stranicu za novo stanje.
+
+PLUGIN_WAVEFORM_DONE
+	EN	Done
+	SR	Gotovo
+
+PLUGIN_WAVEFORM_FAILED
+	EN	could not be read
+	SR	nije moglo da se pročita
+
+PLUGIN_WAVEFORM_NOW
+	EN	Now
+	SR	Sada
+
+PLUGIN_WAVEFORM_ALL_DONE
+	EN	The whole library is done.
+	SR	Cela biblioteka je gotova.
+
+PLUGIN_WAVEFORM_SCAN_OFF
+	EN	The scan is off.
+	SR	Skeniranje je isključeno.
+
+PLUGIN_WAVEFORM_IDLE
+	EN	Waiting (the library scan of the server runs, or the next step is about to start).
+	SR	Čeka (server skenira biblioteku, ili sledeći korak upravo kreće).
+
+PLUGIN_WAVEFORM_NO_SOX
+	EN	The sox program that comes with the server was not found, so no waveforms are computed.
+	SR	Program sox koji dolazi uz server nije pronađen, pa se talasi ne računaju.
+
+PLUGIN_WAVEFORM_CLEAR
+	EN	Start over
+	SR	Ispočetka
+
+PLUGIN_WAVEFORM_CLEAR_DESC
+	EN	Deletes all stored waveforms; they are computed again.
+	SR	Briše sve sačuvane talase; računaju se ponovo.
+
+PLUGIN_WAVEFORM_CLEAR_ON
+	EN	Delete all waveforms when saving
+	SR	Obriši sve talase pri čuvanju
