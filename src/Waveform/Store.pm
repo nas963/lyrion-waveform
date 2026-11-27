@@ -13,6 +13,9 @@ use warnings;
 use DBI ();
 
 use constant RETRY_FAILED => 7 * 86400;
+# verzija racunanja: kad se promeni (0.4.0: lowpass pre konverzije, DSD je ranije bio pogresan), svi
+# talasi se brisu i racunaju ponovo
+use constant VERSION => 2;
 
 sub new {
 	my ($class, $file) = @_;
@@ -22,6 +25,11 @@ sub new {
 	$dbh->do('PRAGMA synchronous = NORMAL');
 	$dbh->do('CREATE TABLE IF NOT EXISTS waves (url TEXT PRIMARY KEY, mtime INTEGER, size INTEGER,
 		ok INTEGER NOT NULL, points INTEGER, peak BLOB, rms BLOB, updated INTEGER NOT NULL)');
+	my ($v) = $dbh->selectrow_array('PRAGMA user_version');
+	if (($v // 0) < VERSION) {
+		$dbh->do('DELETE FROM waves');
+		$dbh->do('PRAGMA user_version = ' . VERSION);
+	}
 	return bless { dbh => $dbh, file => $file }, $class;
 }
 

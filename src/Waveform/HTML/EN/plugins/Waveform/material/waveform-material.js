@@ -14,10 +14,11 @@
     var WAIT_MS = 200;
     var WAIT_LIMIT = 300;
     var TICK_MS = 250;
-    var RETRY_MS = 3000;       // talas se jos racuna: ponovo za 3 s
-    var RETRY_LIMIT = 60;      // ... najvise 3 minuta
+    var RETRY_FAST = 1000;     // talas se jos racuna: prvih 15 puta svake sekunde (FLAC je gotov za 1-3 s)
+    var RETRY_MS = 3000;       // ... pa na 3 s (hi-res, DSD)
+    var RETRY_LIMIT = 75;      // ... ukupno oko 3,5 minuta
     var CACHE = 20;            // talasa u memoriji
-    var BAR_PX = 4;            // razmak izmedju crta
+    var BAR_PX = 5;            // korak izmedju crta (crta 3 px, razmak 2 px)
 
     var waves = {};            // url -> { state: loading|wait|ok|none, rms, max, tries, retry }
     var order = [];
@@ -74,7 +75,7 @@
                 w.state = "ok";
             } else if ("not_ready" == res.error && tries < RETRY_LIMIT) {
                 w.state = "wait";
-                w.retry = Date.now() + RETRY_MS;
+                w.retry = Date.now() + (tries < 15 ? RETRY_FAST : RETRY_MS);
             } else {
                 w.state = "none";
             }
@@ -88,9 +89,11 @@
     function addStyle() {
         var css = document.createElement("style");
         css.textContent =
-            // visa traka, a negativne margine cuvaju raspored: vreme levo i desno ostaje u sredini talasa
-            ".pbar.wf-on, .msk-is-non-touch .pbar.wf-on:hover { height: 24px !important; margin-top: -6px !important; margin-bottom: -13px !important;" +
+            // visa traka, malo ispod reda sa formatom fajla (razmak), a vreme levo i desno se spusta za
+            // isto toliko da ostane u sredini talasa; dugmici ispod se ne pomeraju
+            ".pbar.wf-on, .msk-is-non-touch .pbar.wf-on:hover { height: 20px !important; margin-top: 5px !important; margin-bottom: 0 !important;" +
             " background: transparent !important; border-radius: 0; }" +
+            "body.wf-np .np-pos, body.wf-np .np-duration { transform: translateY(7px); }" +
             ".pbar.wf-on .value, .pbar.wf-on .buffer { opacity: 0 !important; }" +
             ".pbar .wf-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; display: none; }" +
             ".pbar.wf-on .wf-canvas { display: block; }";
@@ -135,15 +138,22 @@
         var g = c.getContext("2d");
         g.setTransform(dpr, 0, 0, dpr, 0, 0);
         g.clearRect(0, 0, W, H);
-        var n = w.rms.length, step = W / bars, bw = Math.max(1, Math.round(step * 0.5));
+        var n = w.rms.length, step = W / bars, bw = Math.max(1, Math.round(step * 0.6));
         for (var i = 0; i < bars; ++i) {
             var a = Math.floor(i * n / bars), b = Math.max(a + 1, Math.floor((i + 1) * n / bars)), v = 0;
             for (var j = a; j < b && j < n; ++j) {
                 v = Math.max(v, w.rms[j]);
             }
-            var h = Math.max(2, Math.round(H * Math.min(1, v / w.max)));
+            var h = Math.max(3, Math.round(H * Math.min(1, v / w.max)));
+            var x = Math.round(i * step), y = Math.round((H - h) / 2);
             g.fillStyle = i < played ? col.played : playing ? col.rest : col.paused;
-            g.fillRect(Math.round(i * step), Math.round((H - h) / 2), bw, h);
+            if (g.roundRect) {
+                g.beginPath();
+                g.roundRect(x, y, bw, h, bw / 2);
+                g.fill();
+            } else {
+                g.fillRect(x, y, bw, h);
+            }
         }
     }
 
@@ -158,15 +168,20 @@
             var w = url && /^file:\/\//.test(url) ? load(url) : null;
             var on = !!(w && "ok" == w.state);
             var bars = document.querySelectorAll(".pbar");
+            var any = false;
             for (var i = 0; i < bars.length; ++i) {
                 var bar = bars[i];
                 var here = on && !bar.closest(".np-bar");
+                any = any || here;
                 if (bar.classList.contains("wf-on") != here) {
                     bar.classList.toggle("wf-on", here);
                 }
                 if (here) {
                     draw(bar, w, +cur.pospc || 0, !!ps.isplaying);
                 }
+            }
+            if (document.body.classList.contains("wf-np") != any) {
+                document.body.classList.toggle("wf-np", any);
             }
         } catch (e) {
             console.warn("Waveform:", e);

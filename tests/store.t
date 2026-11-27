@@ -26,6 +26,16 @@ is_deeply $s->counts, { ok => 1, failed => 1 }, 'brojevi';
 $s->close;
 $s = Plugins::Waveform::Store->new("$d/w.db");
 ok $s->get($u), 'posle ponovnog otvaranja';
+
+# baza iz starije verzije (user_version 0): talasi se brisu jednom
+$s->close;
+{ my $dbh = DBI->connect("dbi:SQLite:dbname=$d/w.db", '', '', { RaiseError => 1 }); $dbh->do('PRAGMA user_version = 1'); $dbh->disconnect }
+$s = Plugins::Waveform::Store->new("$d/w.db");
+is $s->get($u), undef, 'stara verzija racunanja: obrisano';
+$s->put($u, 1, 2, { peak => [1], rms => [1] });
+$s->close;
+$s = Plugins::Waveform::Store->new("$d/w.db");
+ok $s->get($u), 'nova verzija ostaje';
 $s->clear;
 is_deeply $s->counts, { ok => 0, failed => 0 }, 'clear';
 

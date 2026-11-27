@@ -1,7 +1,7 @@
 package Plugins::Waveform::Command;
 
 # Iz LMS url-a pesme pravi $item za Worker, i bash komandu koja racuna talas:
-#   nice ionice sox <fajl> -t raw -e signed -b 16 -c 1 - [trim S =E] rate -q 11025 | nice perl ... Wave::main
+#   nice ionice sox <fajl> -t raw -e signed -b 16 -c 1 - [trim S =E] lowpass 10000 rate -q 11025 | nice perl ... Wave::main
 # Formate koje sox ne cita (ALAC/AAC, APE, WavPack) prvo dekoduje LMS-ov program u WAV (kao u convert.conf):
 #   nice faad|mac|wvunpack ... | nice sox --ignore-length -t wav - ... | nice perl ...
 # Cist Perl, bez Slim zavisnosti.
@@ -10,6 +10,8 @@ use strict;
 use warnings;
 
 use Plugins::Waveform::Wave;
+
+use constant LOWPASS => 10000;
 
 # LMS content_type -> pass (0: PCM, 1: DSD).
 our %TYPES = (flc => 0, mp3 => 0, wav => 0, aif => 0, ogg => 0, ops => 0, dsf => 1, dff => 1,
@@ -84,7 +86,10 @@ sub build {
 	my @sox = ($a{sox}, '-V1', (@dec ? ('--ignore-length', '-t', 'wav', '-') : $it->{file}),
 		'-t', 'raw', '-e', 'signed', '-b', '16', '-c', '1', '-');
 	push @sox, 'trim', _num($it->{start}), (defined $it->{end} ? '=' . _num($it->{end}) : ()) if defined $it->{start};
-	push @sox, 'rate', '-q', Plugins::Waveform::Wave::RATE();
+	# lowpass pre brze konverzije: 'rate -q' nema anti-alias filter, pa bi ultrazvucni sum DSD-a (i PCM-a
+	# prepisanog sa SACD-a) presao u talas kao skoro konstantan nivo blizu pune skale. 10 kHz je ispod
+	# Nyquist-a svakog ulaza, a za prikaz je dovoljno.
+	push @sox, 'lowpass', LOWPASS, 'rate', '-q', Plugins::Waveform::Wave::RATE();
 	my @perl = ($a{perl}, '-I', $a{root}, '-MPlugins::Waveform::Wave', '-e', 'Plugins::Waveform::Wave::main()', '--', $a{out});
 	return 'set -o pipefail; ' . join(' | ', map { join ' ', map { shell_quote($_) } @nice, @$_ } grep { @$_ } \@dec, \@sox, \@perl);
 }

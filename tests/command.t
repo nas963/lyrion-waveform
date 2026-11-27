@@ -32,14 +32,14 @@ ok((grep { $_ eq 'ape' } @some), 'ape sa mac');
 my %dec = (faad => '/b/faad', mac => '/b/mac', wvunpack => '/b/wvunpack');
 my %b = (out => '/o.json', sox => '/b/sox', perl => 'perl', root => '/p', decoders => \%dec);
 like $C->can('build')->(%b, item => { file => '/m/a.m4a', type => 'alc', start => 10, end => 20 }),
-	qr{^set -o pipefail; '/b/faad' '-q' '-w' '-f' '1' '/m/a.m4a' \| '/b/sox' '-V1' '--ignore-length' '-t' 'wav' '-' '-t' 'raw' .* 'trim' '10' '=20' 'rate'}, 'ALAC: faad | sox (cue preko trim)';
+	qr{^set -o pipefail; '/b/faad' '-q' '-w' '-f' '1' '/m/a.m4a' \| '/b/sox' '-V1' '--ignore-length' '-t' 'wav' '-' '-t' 'raw' .* 'trim' '10' '=20' 'lowpass' '10000' 'rate'}, 'ALAC: faad | sox (cue preko trim)';
 like $C->can('build')->(%b, item => { file => '/m/a.ape', type => 'ape' }), qr{^set -o pipefail; '/b/mac' '/m/a.ape' '-' '-d' \| '/b/sox' '-V1' '--ignore-length'}, 'APE: mac';
 like $C->can('build')->(%b, item => { file => '/m/a.wv', type => 'wvp' }), qr{^set -o pipefail; '/b/wvunpack' '/m/a.wv' '-wq' '-o' '-' \| }, 'WavPack: wvunpack';
 ok !eval { $C->can('build')->(%b, decoders => {}, item => { file => '/m/a.ape', type => 'ape' }); 1 }, 'bez programa: greska';
 
 my $cmd = $C->can('build')->(item => { file => "/m/it's.flac", start => 12.5, end => 200 }, out => '/t/o.json',
 	sox => '/b/sox', perl => '/usr/bin/perl', root => '/p', nice => [ 'nice', '-n', '15' ]);
-is $cmd, q{set -o pipefail; 'nice' '-n' '15' '/b/sox' '-V1' '/m/it'\''s.flac' '-t' 'raw' '-e' 'signed' '-b' '16' '-c' '1' '-' 'trim' '12.5' '=200' 'rate' '-q' '11025'}
+is $cmd, q{set -o pipefail; 'nice' '-n' '15' '/b/sox' '-V1' '/m/it'\''s.flac' '-t' 'raw' '-e' 'signed' '-b' '16' '-c' '1' '-' 'trim' '12.5' '=200' 'lowpass' '10000' 'rate' '-q' '11025'}
 	. q{ | 'nice' '-n' '15' '/usr/bin/perl' '-I' '/p' '-MPlugins::Waveform::Wave' '-e' 'Plugins::Waveform::Wave::main()' '--' '/t/o.json'}, 'komanda';
 unlike $C->can('build')->(item => { file => '/m/a.flac' }, out => 'o', sox => 's', perl => 'p', root => 'r'), qr/trim/, 'bez trim';
 

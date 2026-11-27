@@ -4,7 +4,7 @@ package Plugins::Waveform::Wave;
 # (0..1000 od pune skale). Racuna se u posebnom procesu niskog prioriteta iz mono PCM-a koji daje
 # sox (s16le, RATE Hz); zvuk koji ide plejeru se ne dira.
 #
-#   sox -V1 <fajl> -t raw -e signed -b 16 -c 1 - [trim S =E] rate -q 11025 \
+#   sox -V1 <fajl> -t raw -e signed -b 16 -c 1 - [trim S =E] lowpass 10000 rate -q 11025 \
 #     | perl -I<plugins_root> -MPlugins::Waveform::Wave -e 'Plugins::Waveform::Wave::main()' -- <izlaz.json>
 #
 # Duzina pesme ne mora da se zna unapred: PCM se sabira po blokovima od BLOCK uzoraka, a blokovi se na
