@@ -74,6 +74,22 @@ sub fail {
 	return 1;
 }
 
+# parse_wave("1,2,3", "1,2,3") -> { points, peak, rms } ili undef: isti broj tacaka (50..2000),
+# celi brojevi 0..1000
+sub parse_wave {
+	my ($peak, $rms) = @_;
+	my @w;
+	for my $t ($peak, $rms) {
+		return undef unless defined $t && $t =~ /\A\d{1,4}(?:,\d{1,4})*\z/;
+		my @v = split /,/, $t;
+		return undef if grep { $_ > 1000 } @v;
+		push @w, \@v;
+	}
+	my $n = @{ $w[0] };
+	return undef unless $n >= 50 && $n <= 2000 && $n == @{ $w[1] };
+	return { points => $n, peak => $w[0], rms => $w[1] };
+}
+
 # counts -> { ok, failed }
 sub counts {
 	my ($s) = @_;

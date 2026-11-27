@@ -39,4 +39,15 @@ ok $s->get($u), 'nova verzija ostaje';
 $s->clear;
 is_deeply $s->counts, { ok => 0, failed => 0 }, 'clear';
 
+# talas strima (waveform put): provera ulaza
+my $pw = Plugins::Waveform::Store::parse_wave(join(',', (500) x 400), join(',', (250) x 400));
+is $pw->{points}, 400, 'parse_wave: 400 tacaka';
+is $pw->{peak}[0], 500, 'parse_wave: vrednost';
+is Plugins::Waveform::Store::parse_wave('1,2', '1,2'), undef, 'parse_wave: premalo tacaka';
+is Plugins::Waveform::Store::parse_wave(join(',', (1) x 60), join(',', (1) x 61)), undef, 'parse_wave: razlicita duzina';
+is Plugins::Waveform::Store::parse_wave(join(',', (1001) x 60), join(',', (1) x 60)), undef, 'parse_wave: preko 1000';
+is Plugins::Waveform::Store::parse_wave('a,b', 'c'), undef, 'parse_wave: nisu brojevi';
+$s->put('qobuz://1.flac', 0, 0, $pw);
+is $s->get('qobuz://1.flac')->{rms}[399], 250, 'talas strima upisan';
+
 done_testing;

@@ -5,7 +5,8 @@
  * Material-ova traka (#pos-slider, komponenta lms-progressbar) ostaje na mestu i radi kao i pre (klik i
  * prevlacenje premotavaju: Material racuna polozaj iz clientX i sirine trake); samo postaje visa, njena
  * boja se sakriva, a preko nje se crta canvas sa talasom. Talas se trazi od LMS-a
- * (["waveform","get","url:..."]) za lokalne fajlove; dok ga nema, traka je ista kao pre.
+ * (["waveform","get","url:..."]) za lokalne fajlove i strimove sa snimljenim talasom (plugin VUMeter);
+ * dok ga nema, traka je ista kao pre.
  * Tanka traka u donjem delu ekrana (.np-bar) se ne dira. Sve je u jednoj funkciji.
  */
 (function () {
@@ -165,7 +166,8 @@
             var ps = np && np.playerStatus;
             var cur = ps && ps.current;
             var url = cur && cur.url;
-            var w = url && /^file:\/\//.test(url) ? load(url) : null;
+            // lokalni fajlovi, i strimovi kojima je servis VU metra snimio talas (ostalo: "none")
+            var w = url ? load(url) : null;
             var on = !!(w && "ok" == w.state);
             var bars = document.querySelectorAll(".pbar");
             var any = false;

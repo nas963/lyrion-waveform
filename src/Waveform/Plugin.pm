@@ -8,6 +8,10 @@ package Plugins::Waveform::Plugin;
 # CLI (JSON-RPC):
 #   waveform get url:<url> | track_id:<id>  -> points, peak[], rms[] (0..1000), ili error:not_ready
 #   waveform status                         -> done, failed, total, scan, running
+#   waveform put url:<url> peak:<a,b,..> rms:<a,b,..>
+#                                           upisuje talas pesme koja nije lokalni fajl (strim: Qobuz,
+#                                           TIDAL...); salje ga servis VU metra (plugin VUMeter), koji ga
+#                                           snimi dok pesma svira od pocetka do kraja
 #   waveform ready <url>                    (obavestenje kad je talas upisan; Cast ga prati)
 #
 # Material Skin: HTML/EN/plugins/Waveform/material/waveform-material.js crta talas umesto trake napretka.
@@ -118,6 +122,7 @@ sub initPlugin {
 
 	Slim::Control::Request::addDispatch([ 'waveform', 'get' ],    [ 0, 1, 1, \&_cli_get ]);
 	Slim::Control::Request::addDispatch([ 'waveform', 'status' ], [ 0, 1, 0, \&_cli_status ]);
+	Slim::Control::Request::addDispatch([ 'waveform', 'put' ],    [ 0, 0, 1, \&_cli_put ]);
 	Slim::Control::Request::addDispatch([ 'waveform', 'ready', '_url' ], [ 0, 0, 0, undef ]);
 
 	Slim::Control::Request::subscribe(\&_on_newsong, [ ['playlist'], ['newsong'] ]);
@@ -243,6 +248,22 @@ sub _cli_get {
 		$request->addResult(error => $item ? 'not_ready' : 'unsupported');
 	}
 	$request->setStatusDone;
+}
+
+# talas strima: lokalni fajlovi se uvek racunaju iz samog fajla, pa se za njih ne prima
+sub _cli_put {
+	my ($request) = @_;
+	my $url = $request->getParam('url');
+	my $w = Plugins::Waveform::Store::parse_wave($request->getParam('peak'), $request->getParam('rms'));
+	if (!$STORE || !defined $url || !length $url || $url =~ m{^file://}i || !$w) {
+		$request->addResult(error => 'invalid');
+		$request->setStatusDone;
+		return;
+	}
+	$STORE->put($url, 0, 0, $w);
+	$request->addResult(ok => 1);
+	$request->setStatusDone;
+	_ready($url);
 }
 
 sub _cli_status {
