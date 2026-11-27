@@ -12,12 +12,30 @@ is $C->can('parse_url')->('qobuz://123.flac'), undef, 'nije fajl';
 is $C->can('parse_url')->('file:///m/x.flac#abc'), undef, 'los fragment';
 
 is $C->can('type_for_file')->('/a/B.FLAC'), 'flc', 'ekstenzija';
-is $C->can('type_for_file')->('/a/b.m4a'), undef, 'nepodrzano';
+is $C->can('type_for_file')->('/a/b.m4a'), 'mp4', 'm4a ide preko faad';
+is $C->can('type_for_file')->('/a/b.wma'), undef, 'nepodrzano';
 
 my $it = $C->can('item')->(url => 'file:///m/a.dsf', mtime => 5, size => 6, id => 7);
 is_deeply $it, { file => '/m/a.dsf', url => 'file:///m/a.dsf', mtime => 5, size => 6, type => 'dsf', id => 7 }, 'item';
-is $C->can('item')->(url => 'file:///m/a.flac#1-2', type => 'alc'), undef, 'tip iz biblioteke koji sox ne cita';
-is $C->can('item')->(url => 'file:///m/a.m4a'), undef, 'nepodrzana ekstenzija';
+is $C->can('item')->(url => 'file:///m/a.flac#1-2', type => 'wvpx'), undef, 'DSD WavPack nije podrzan';
+is $C->can('item')->(url => 'file:///m/a.wma'), undef, 'nepodrzana ekstenzija';
+is $C->can('item')->(url => 'file:///m/a.m4a#1-2', type => 'alc')->{type}, 'alc', 'tip iz biblioteke ima prednost';
+
+# tipovi zavise od programa koji postoje
+my @all = $C->can('types')->({ faad => 1, mac => 1, wvunpack => 1 });
+is scalar @all, 13, 'svi tipovi';
+my @some = $C->can('types')->({ mac => 1 });
+ok !(grep { $_ eq 'alc' || $_ eq 'wvp' } @some), 'bez faad i wvunpack';
+ok((grep { $_ eq 'ape' } @some), 'ape sa mac');
+
+# dekoder ispred sox-a
+my %dec = (faad => '/b/faad', mac => '/b/mac', wvunpack => '/b/wvunpack');
+my %b = (out => '/o.json', sox => '/b/sox', perl => 'perl', root => '/p', decoders => \%dec);
+like $C->can('build')->(%b, item => { file => '/m/a.m4a', type => 'alc', start => 10, end => 20 }),
+	qr{^set -o pipefail; '/b/faad' '-q' '-w' '-f' '1' '/m/a.m4a' \| '/b/sox' '-V1' '--ignore-length' '-t' 'wav' '-' '-t' 'raw' .* 'trim' '10' '=20' 'rate'}, 'ALAC: faad | sox (cue preko trim)';
+like $C->can('build')->(%b, item => { file => '/m/a.ape', type => 'ape' }), qr{^set -o pipefail; '/b/mac' '/m/a.ape' '-' '-d' \| '/b/sox' '-V1' '--ignore-length'}, 'APE: mac';
+like $C->can('build')->(%b, item => { file => '/m/a.wv', type => 'wvp' }), qr{^set -o pipefail; '/b/wvunpack' '/m/a.wv' '-wq' '-o' '-' \| }, 'WavPack: wvunpack';
+ok !eval { $C->can('build')->(%b, decoders => {}, item => { file => '/m/a.ape', type => 'ape' }); 1 }, 'bez programa: greska';
 
 my $cmd = $C->can('build')->(item => { file => "/m/it's.flac", start => 12.5, end => 200 }, out => '/t/o.json',
 	sox => '/b/sox', perl => '/usr/bin/perl', root => '/p', nice => [ 'nice', '-n', '15' ]);

@@ -48,7 +48,7 @@ my $PLUGIN_ROOT = do {
 	$f;
 };
 
-my ($STORE, $WORKER, $SOX, $TMP);
+my ($STORE, $WORKER, $SOX, $TMP, %DEC);
 my %TIMERS;
 
 sub initPlugin {
@@ -73,6 +73,10 @@ sub initPlugin {
 	}
 	$SOX = Slim::Utils::Misc::findbin('sox');
 	$log->error('sox nije nadjen: talasi se ne racunaju') unless $SOX;
+	for my $p (qw(faad mac wvunpack)) {
+		my $bin = Slim::Utils::Misc::findbin($p);
+		if ($bin) { $DEC{$p} = $bin } else { $log->warn("$p nije nadjen: ti formati se preskacu") }
+	}
 
 	my @nice = ('nice', '-n', '15');
 	push @nice, 'ionice', '-c3' if Slim::Utils::Misc::findbin('ionice') || -x '/usr/bin/ionice';
@@ -99,7 +103,8 @@ sub initPlugin {
 		},
 		command => sub {
 			my ($it, $out) = @_;
-			Plugins::Waveform::Command::build(item => $it, out => $out, sox => $SOX, perl => $perl, root => $PLUGIN_ROOT, nice => \@nice);
+			Plugins::Waveform::Command::build(item => $it, out => $out, sox => $SOX, perl => $perl, root => $PLUGIN_ROOT,
+				nice => \@nice, decoders => \%DEC);
 		},
 		library      => \&_library,
 		timer        => \&_timer,
@@ -154,7 +159,10 @@ sub _cancel_timer {
 
 # ---------------------------------------------------------------- biblioteka
 
-sub _types { my ($pass) = @_; return sort grep { !defined $pass || $Plugins::Waveform::Command::TYPES{$_} == $pass } keys %Plugins::Waveform::Command::TYPES }
+sub _types {
+	my ($pass) = @_;
+	return grep { !defined $pass || $Plugins::Waveform::Command::TYPES{$_} == $pass } Plugins::Waveform::Command::types(\%DEC);
+}
 
 sub _library {
 	my ($pass, $after, $limit) = @_;
@@ -187,12 +195,17 @@ sub _item_for_url {
 	my $r = eval {
 		Slim::Schema->dbh->selectrow_hashref('SELECT id, url, timestamp, filesize, content_type, remote FROM tracks WHERE url = ?', undef, $url);
 	};
+	my $it;
 	if ($r && !$r->{remote}) {
-		return Plugins::Waveform::Command::item(url => $url, mtime => $r->{timestamp}, size => $r->{filesize}, type => $r->{content_type});
+		$it = Plugins::Waveform::Command::item(url => $url, mtime => $r->{timestamp}, size => $r->{filesize}, type => $r->{content_type});
 	}
-	my $p = Plugins::Waveform::Command::parse_url($url) or return undef;
-	my @st = stat $p->{file} or return undef;
-	return Plugins::Waveform::Command::item(url => $url, mtime => $st[9], size => $st[7]);
+	elsif (my $p = Plugins::Waveform::Command::parse_url($url)) {
+		my @st = stat $p->{file} or return undef;
+		$it = Plugins::Waveform::Command::item(url => $url, mtime => $st[9], size => $st[7]);
+	}
+	return undef unless $it;
+	my $dec = $Plugins::Waveform::Command::DECODER{ $it->{type} };
+	return $dec && !$DEC{$dec} ? undef : $it;
 }
 
 sub _track_url {

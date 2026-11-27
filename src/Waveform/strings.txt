@@ -23,8 +23,8 @@ PLUGIN_WAVEFORM_STATUS
 	SR	Stanje
 
 PLUGIN_WAVEFORM_STATUS_DESC
-	EN	Tracks with a waveform out of all local tracks in a supported format (FLAC, WAV, AIFF, MP3, Ogg, Opus, DSF, DFF). Reload the page to refresh.
-	SR	Pesme sa talasom od svih lokalnih pesama u podržanom formatu (FLAC, WAV, AIFF, MP3, Ogg, Opus, DSF, DFF). Osvežite stranicu za novo stanje.
+	EN	Tracks with a waveform out of all local tracks in a supported format (FLAC, ALAC, APE, WavPack, WAV, AIFF, MP3, AAC, Ogg, Opus, DSF, DFF). Reload the page to refresh.
+	SR	Pesme sa talasom od svih lokalnih pesama u podržanom formatu (FLAC, ALAC, APE, WavPack, WAV, AIFF, MP3, AAC, Ogg, Opus, DSF, DFF). Osvežite stranicu za novo stanje.
 
 PLUGIN_WAVEFORM_DONE
 	EN	Done

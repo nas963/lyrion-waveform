@@ -2,6 +2,8 @@ package Plugins::Waveform::Command;
 
 # Iz LMS url-a pesme pravi $item za Worker, i bash komandu koja racuna talas:
 #   nice ionice sox <fajl> -t raw -e signed -b 16 -c 1 - [trim S =E] rate -q 11025 | nice perl ... Wave::main
+# Formate koje sox ne cita (ALAC/AAC, APE, WavPack) prvo dekoduje LMS-ov program u WAV (kao u convert.conf):
+#   nice faad|mac|wvunpack ... | nice sox --ignore-length -t wav - ... | nice perl ...
 # Cist Perl, bez Slim zavisnosti.
 
 use strict;
@@ -9,10 +11,20 @@ use warnings;
 
 use Plugins::Waveform::Wave;
 
-# LMS content_type -> pass (0: PCM, 1: DSD). Ono sto LMS-ov sox cita bez dodatnih programa.
-our %TYPES = (flc => 0, mp3 => 0, wav => 0, aif => 0, ogg => 0, ops => 0, dsf => 1, dff => 1);
+# LMS content_type -> pass (0: PCM, 1: DSD).
+our %TYPES = (flc => 0, mp3 => 0, wav => 0, aif => 0, ogg => 0, ops => 0, dsf => 1, dff => 1,
+	alc => 0, mp4 => 0, aac => 0, ape => 0, wvp => 0);
+# tipovi koje sox ne cita: program (iz LMS Bin) koji ih dekoduje u WAV na stdout
+our %DECODER = (alc => 'faad', mp4 => 'faad', aac => 'faad', ape => 'mac', wvp => 'wvunpack');
 my %EXT = (flac => 'flc', flc => 'flc', mp3 => 'mp3', wav => 'wav', aif => 'aif', aiff => 'aif',
-	ogg => 'ogg', opus => 'ops', dsf => 'dsf', dff => 'dff');
+	ogg => 'ogg', opus => 'ops', dsf => 'dsf', dff => 'dff', m4a => 'mp4', mp4 => 'mp4', aac => 'aac',
+	ape => 'ape', wv => 'wvp');
+
+# types(\%programi) -> tipovi koji mogu da se racunaju sa programima koji postoje ({ faad => putanja, ... })
+sub types {
+	my ($have) = @_;
+	return grep { !$DECODER{$_} || $have->{ $DECODER{$_} } } sort keys %TYPES;
+}
 
 sub type_for_file {
 	my ($file) = @_;
@@ -55,17 +67,26 @@ sub shell_quote {
 
 sub _num { my $v = sprintf '%.3f', shift; $v =~ s/\.?0+\z//; return $v }
 
-# build(item => $item, out => $json, sox => $sox, perl => $perl, root => $plugins_root, nice => [...])
+# build(item => $item, out => $json, sox => $sox, perl => $perl, root => $plugins_root, nice => [...],
+#       decoders => { faad => putanja, mac => ..., wvunpack => ... })
 sub build {
 	my (%a) = @_;
 	my $it = $a{item};
 	my @nice = @{ $a{nice} || [] };
-	my @sox = ($a{sox}, '-V1', $it->{file}, '-t', 'raw', '-e', 'signed', '-b', '16', '-c', '1', '-');
+	my @dec;
+	my $type = $it->{type} // type_for_file($it->{file}) // '';
+	if (my $prog = $DECODER{$type}) {
+		my $bin = ($a{decoders} || {})->{$prog} or die "nema programa $prog za $type\n";
+		@dec = $prog eq 'faad' ? ($bin, '-q', '-w', '-f', '1', $it->{file})
+			: $prog eq 'mac' ? ($bin, $it->{file}, '-', '-d')
+			: ($bin, $it->{file}, '-wq', '-o', '-');
+	}
+	my @sox = ($a{sox}, '-V1', (@dec ? ('--ignore-length', '-t', 'wav', '-') : $it->{file}),
+		'-t', 'raw', '-e', 'signed', '-b', '16', '-c', '1', '-');
 	push @sox, 'trim', _num($it->{start}), (defined $it->{end} ? '=' . _num($it->{end}) : ()) if defined $it->{start};
 	push @sox, 'rate', '-q', Plugins::Waveform::Wave::RATE();
 	my @perl = ($a{perl}, '-I', $a{root}, '-MPlugins::Waveform::Wave', '-e', 'Plugins::Waveform::Wave::main()', '--', $a{out});
-	return 'set -o pipefail; ' . join(' ', map { shell_quote($_) } @nice, @sox)
-		. ' | ' . join(' ', map { shell_quote($_) } @nice, @perl);
+	return 'set -o pipefail; ' . join(' | ', map { join ' ', map { shell_quote($_) } @nice, @$_ } grep { @$_ } \@dec, \@sox, \@perl);
 }
 
 1;

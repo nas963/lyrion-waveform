@@ -5,7 +5,7 @@ Computes the waveform of every track in the local library, the way Roon does, so
 - **Background scan.** The plugin goes through the whole library one track at a time, at low priority (`nice`, `ionice`). PCM files go first and DSD goes last, because DSD is much slower to decode. On a large library the first pass can take days. After that, only new and changed tracks are computed.
 - **Playing tracks go first.** When a track starts, its waveform and the next track's waveform are computed before anything else, even with the scan turned off. A 16/44.1 FLAC takes about a second, and a 24/192 track takes a few seconds.
 - **Storage.** Waveforms are kept in `<cachedir>/waveform.db` (SQLite, about 1.6 KB per track). Each one is stored with the file's mtime and size, so a changed file is computed again.
-- **Formats.** Decoding uses the `sox` that ships with LMS. Supported formats are FLAC, WAV, AIFF, MP3, Ogg, Opus, DSF and DFF, including tracks from cue sheets. ALAC, AAC, APE and WavPack are skipped for now. Streaming services are not supported.
+- **Formats.** Decoding uses the `sox` that ships with LMS. ALAC/AAC, APE and WavPack are first decoded with the `faad`, `mac` and `wvunpack` that also ship with LMS. Supported formats are FLAC, ALAC, APE, WavPack, WAV, AIFF, MP3, AAC, Ogg, Opus, DSF and DFF, including tracks from cue sheets. DSD WavPack and streaming services are not supported.
 
 Settings (Settings > Plugins > Waveform) let you turn the scan on or off, show how many tracks are done, and delete all waveforms so they are computed again.
 
