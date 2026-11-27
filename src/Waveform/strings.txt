@@ -3,28 +3,52 @@ PLUGIN_WAVEFORM
 	SR	Talasni oblik
 
 PLUGIN_WAVEFORM_DESC
-	EN	Computes the waveform of every track in the local library in the background (like Roon), so players and screens can show it as soon as a track starts.
-	SR	U pozadini računa talasni oblik svake pesme iz lokalne biblioteke (kao Roon), da bi plejeri i ekrani mogli da ga prikažu čim pesma krene.
+	EN	Computes the waveform and the dynamic range (DR) of every track in the local library in the background (like Roon), so players and screens can show them as soon as a track starts.
+	SR	U pozadini računa talasni oblik i dinamički opseg (DR) svake pesme iz lokalne biblioteke (kao Roon), da bi plejeri i ekrani mogli da ih prikažu čim pesma krene.
 
 PLUGIN_WAVEFORM_SCAN
 	EN	Library scan
 	SR	Skeniranje biblioteke
 
 PLUGIN_WAVEFORM_SCAN_DESC
-	EN	Goes through the whole library, one track at a time at low priority, PCM files first and DSD last. The first pass over a large library can take days; after that only new and changed tracks are done. A track that starts playing, and the next one in the playlist, always go first, even with the scan off.
-	SR	Prolazi kroz celu biblioteku, pesmu po pesmu, niskim prioritetom, prvo PCM fajlove pa DSD. Prvi prolaz kroz veliku biblioteku može da traje danima; posle toga se rade samo nove i promenjene pesme. Pesma koja krene da svira, i sledeća u plejlisti, uvek idu prve, i kad je skeniranje isključeno.
+	EN	Goes through the whole library at low priority, PCM files first and DSD last. The first pass over a large library can take days; after that only new and changed tracks are done, after each library scan of the server. A track that starts playing, and the next one in the playlist, always go first, even with the scan off.
+	SR	Prolazi kroz celu biblioteku niskim prioritetom, prvo PCM fajlove pa DSD. Prvi prolaz kroz veliku biblioteku može da traje danima; posle toga se, posle svakog skeniranja biblioteke na serveru, rade samo nove i promenjene pesme. Pesma koja krene da svira, i sledeća u plejlisti, uvek idu prve, i kad je skeniranje isključeno.
 
 PLUGIN_WAVEFORM_SCAN_ON
 	EN	Scan the library in the background
 	SR	Skeniraj biblioteku u pozadini
+
+PLUGIN_WAVEFORM_JOBS
+	EN	Tracks at the same time
+	SR	Pesama istovremeno
+
+PLUGIN_WAVEFORM_JOBS_DESC
+	EN	How many tracks are computed at the same time, one per processor core. More is faster, as long as the disk keeps up; everything still runs at the lowest priority, so playback is not disturbed. Automatic uses half of the cores.
+	SR	Koliko pesama se računa istovremeno, po jedna na jezgro procesora. Više je brže, dok disk stiže; sve i dalje radi najnižim prioritetom, pa reprodukcija ne trpi. Automatski koristi pola jezgara.
+
+PLUGIN_WAVEFORM_JOBS_AUTO
+	EN	Automatic
+	SR	Automatski
+
+PLUGIN_WAVEFORM_CORES
+	EN	Processor cores
+	SR	Jezgara procesora
+
+PLUGIN_WAVEFORM_DR_DONE
+	EN	Dynamic range
+	SR	Dinamički opseg
+
+PLUGIN_WAVEFORM_NO_NUMPY
+	EN	measured in Perl, slower; install python3-numpy for a faster scan
+	SR	meri se u Perlu, sporije; za brže skeniranje instalirajte python3-numpy
 
 PLUGIN_WAVEFORM_STATUS
 	EN	Status
 	SR	Stanje
 
 PLUGIN_WAVEFORM_STATUS_DESC
-	EN	Tracks with a waveform out of all local tracks in a supported format (FLAC, ALAC, APE, WavPack, WAV, AIFF, MP3, AAC, Ogg, Opus, DSF, DFF). Reload the page to refresh.
-	SR	Pesme sa talasom od svih lokalnih pesama u podržanom formatu (FLAC, ALAC, APE, WavPack, WAV, AIFF, MP3, AAC, Ogg, Opus, DSF, DFF). Osvežite stranicu za novo stanje.
+	EN	Tracks with a waveform, and tracks with a measured dynamic range, out of all local tracks in a supported format (FLAC, ALAC, APE, WavPack, WAV, AIFF, MP3, AAC, Ogg, Opus, DSF, DFF). Waveforms from an earlier version stay and get their dynamic range in the next pass. Reload the page to refresh.
+	SR	Pesme sa talasom, i pesme sa izmerenim dinamičkim opsegom, od svih lokalnih pesama u podržanom formatu (FLAC, ALAC, APE, WavPack, WAV, AIFF, MP3, AAC, Ogg, Opus, DSF, DFF). Talasi iz ranije verzije ostaju, a dinamički opseg dobijaju u sledećem prolazu. Osvežite stranicu za novo stanje.
 
 PLUGIN_WAVEFORM_DONE
 	EN	Done

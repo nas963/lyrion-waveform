@@ -3,11 +3,15 @@ package Plugins::Waveform::Plugin;
 # Talasni oblik pesama iz lokalne biblioteke (prikaz kao kod Roon-a). Talasi se racunaju unapred, u
 # pozadini, za celu biblioteku, i cuvaju u <cachedir>/waveform.db, pa su za lokalne fajlove tu cim pesma
 # krene. Pesma koja upravo krece i sledeca u plejlisti imaju prednost ispred skeniranja.
-# Racuna se u posebnom procesu niskog prioriteta (nice, ionice) sa LMS-ovim sox-om; zvuk se ne dira.
+# Racuna se u posebnim procesima niskog prioriteta (nice, ionice) sa LMS-ovim sox-om; zvuk se ne dira.
+# U istom prolazu se meri i dinamicki opseg (DR, kao kod Roon-a; DR.pm, brze dr.py ako ima numpy-ja).
+# Koliko pesama se racuna istovremeno bira se u podesavanjima (po jedna na jezgro).
 #
 # CLI (JSON-RPC):
-#   waveform get url:<url> | track_id:<id>  -> points, peak[], rms[] (0..1000), ili error:not_ready
-#   waveform status                         -> done, failed, total, scan, running
+#   waveform get url:<url> | track_id:<id>  -> points, peak[], rms[] (0..1000)[, dr, dr_peak (dBFS),
+#                                              album_dr (kad je DR izmeren svim pesmama albuma)],
+#                                              ili error:not_ready
+#   waveform status                         -> done, failed, total, dr, scan, running, jobs
 #   waveform put url:<url> peak:<a,b,..> rms:<a,b,..>
 #                                           upisuje talas pesme koja nije lokalni fajl (strim: Qobuz,
 #                                           TIDAL...); salje ga servis VU metra (plugin VUMeter), koji ga
@@ -17,13 +21,17 @@ package Plugins::Waveform::Plugin;
 # Material Skin: HTML/EN/plugins/Waveform/material/waveform-material.js crta talas umesto trake napretka.
 #
 # prefs plugin.waveform: scan  1 = skeniraj biblioteku u pozadini
+#                        jobs  0 = automatski (pola jezgara), inace broj istovremenih poslova
 
 use strict;
 use warnings;
 use utf8;
 use base qw(Slim::Plugin::Base);
 
+use feature 'state';
+
 use File::Path ();
+use List::Util ();
 use File::Spec ();
 use Scalar::Util ();
 use Time::HiRes ();
@@ -55,14 +63,14 @@ my $PLUGIN_ROOT = do {
 	$f;
 };
 
-my ($STORE, $WORKER, $SOX, $TMP, %DEC);
+my ($STORE, $WORKER, $SOX, $TMP, $PYTHON, %DEC);
 my %TIMERS;
 
 sub initPlugin {
 	my $class = shift;
 	$class->SUPER::initPlugin(@_);
 
-	$prefs->init({ scan => 1 });
+	$prefs->init({ scan => 1, jobs => 0 });
 
 	if (main::WEBUI) {
 		require Plugins::Waveform::Settings;
@@ -72,7 +80,7 @@ sub initPlugin {
 	my $cache = preferences('server')->get('cachedir');
 	$TMP = File::Spec->catdir($cache, 'waveform-tmp');
 	File::Path::mkpath($TMP) unless -d $TMP;
-	unlink glob("$TMP/job-*");
+	unlink glob("$TMP/job-*"), File::Spec->catfile($TMP, 'last-error.log');    # last-error.log: do 0.5
 	$STORE = eval { Plugins::Waveform::Store->new(File::Spec->catfile($cache, 'waveform.db')) };
 	if (!$STORE) {
 		$log->error("baza talasa: $@");
@@ -85,19 +93,23 @@ sub initPlugin {
 		if ($bin) { $DEC{$p} = $bin } else { $log->warn("$p nije nadjen: ti formati se preskacu") }
 	}
 
+	$PYTHON = _numpy_python();
+	$log->info($PYTHON ? "dinamicki opseg: $PYTHON (numpy)" : 'dinamicki opseg: perl (nema python3 + numpy, sporije)');
+
 	my @nice = ('nice', '-n', '15');
 	push @nice, 'ionice', '-c3' if Slim::Utils::Misc::findbin('ionice') || -x '/usr/bin/ionice';
 	my $perl = defined $^X && -x $^X ? $^X : '/usr/bin/perl';
-	my $err = File::Spec->catfile($TMP, 'last-error.log');
 
 	$WORKER = Plugins::Waveform::Worker->new(
 		store   => $STORE,
 		tmpdir  => $TMP,
 		scan    => $prefs->get('scan') && $SOX ? 1 : 0,
+		jobs    => jobs(),
 		spawn   => sub {
 			my (%a) = @_;
 			return undef unless $SOX;
 			my $cb = $a{on_exit};
+			my $err = "$a{out}.err";
 			$log->info("talas: $a{cmd}");
 			return Plugins::Waveform::Runner->spawn(cmd => $a{cmd}, timer => \&_timer, errfile => $err, on_exit => sub {
 				if (-s $err && open my $fh, '<', $err) {
@@ -105,13 +117,14 @@ sub initPlugin {
 					my $e = <$fh>;
 					$log->info('sox/perl: ' . substr($e, 0, 500));
 				}
+				unlink $err;
 				$cb->(@_);
 			});
 		},
 		command => sub {
 			my ($it, $out) = @_;
 			Plugins::Waveform::Command::build(item => $it, out => $out, sox => $SOX, perl => $perl, root => $PLUGIN_ROOT,
-				nice => \@nice, decoders => \%DEC);
+				nice => \@nice, decoders => \%DEC, python => $PYTHON);
 		},
 		library      => \&_library,
 		timer        => \&_timer,
@@ -148,6 +161,41 @@ sub shutdownPlugin {
 }
 
 sub getDisplayName { 'PLUGIN_WAVEFORM' }
+
+# ---------------------------------------------------------------- jezgra, python
+
+# broj jezgara (Linux: /proc/cpuinfo, macOS: sysctl)
+sub cores {
+	state $n;
+	return $n if $n;
+	if (open my $fh, '<', '/proc/cpuinfo') {
+		$n = grep { /^processor\s*:/ } <$fh>;
+		close $fh;
+	}
+	if (!$n) {
+		my $s = eval { `sysctl -n hw.ncpu 2>/dev/null` } // '';
+		$n = $s =~ /^(\d+)/ ? $1 : 0;
+	}
+	$n ||= 1;
+	return $n;
+}
+
+# istovremenih poslova: podesavanje, ili automatski pola jezgara (bar 1)
+sub jobs {
+	my $j = $prefs->get('jobs') || 0;
+	return $j > 0 ? $j : List::Util::max(1, int(cores() / 2));
+}
+
+sub set_jobs { $WORKER->set_jobs(jobs()) if $WORKER }
+
+# python3 koji ima numpy (brze merenje DR-a), ili undef
+sub _numpy_python {
+	for my $py (grep { $_ && -x $_ } Slim::Utils::Misc::findbin('python3'), '/usr/bin/python3', '/usr/local/bin/python3') {
+		my $out = eval { `'$py' -I -c 'import numpy; print("numpy-ok")' 2>/dev/null` } // '';
+		return $py if $out =~ /numpy-ok/;
+	}
+	return undef;
+}
 
 # ---------------------------------------------------------------- tajmeri
 
@@ -220,6 +268,19 @@ sub _item_for_url {
 	return $dec && !$DEC{$dec} ? undef : $it;
 }
 
+# DR albuma: kad je izmeren svim pesmama albuma kome pripada pesma
+sub _album_dr {
+	my ($url) = @_;
+	my $urls = eval {
+		Slim::Schema->dbh->selectcol_arrayref('SELECT url FROM tracks WHERE audio = 1 AND remote = 0 AND album = '
+			. '(SELECT album FROM tracks WHERE url = ?)', undef, $url);
+	};
+	return undef unless $urls && @$urls;
+	my $dr = $STORE->drs(@$urls);
+	return undef unless keys %$dr == @$urls;
+	return Plugins::Waveform::Store::album_dr(values %$dr);
+}
+
 sub _track_url {
 	my ($request) = @_;
 	my $url = $request->getParam('url');
@@ -243,6 +304,12 @@ sub _cli_get {
 		$request->addResult(points => $w->{points});
 		$request->addResult(peak => $w->{peak});
 		$request->addResult(rms => $w->{rms});
+		if (defined $w->{dr}) {
+			$request->addResult(dr => $w->{dr});
+			$request->addResult(dr_peak => $w->{dr_peak}) if defined $w->{dr_peak};
+			my $a = _album_dr($url);
+			$request->addResult(album_dr => $a) if defined $a;
+		}
 	}
 	else {
 		$request->addResult(error => $item ? 'not_ready' : 'unsupported');
@@ -260,7 +327,7 @@ sub _cli_put {
 		$request->setStatusDone;
 		return;
 	}
-	$STORE->put($url, 0, 0, $w);
+	$STORE->put($url, 0, 0, $w, undef, drv => 0);
 	$request->addResult(ok => 1);
 	$request->setStatusDone;
 	_ready($url);
@@ -273,7 +340,10 @@ sub _cli_status {
 	$request->addResult(done => $c->{ok});
 	$request->addResult(failed => $c->{failed});
 	$request->addResult(total => library_total());
+	$request->addResult(dr => $c->{dr});
+	$request->addResult(dr_done => $c->{drv});
 	$request->addResult(scan => $s->{scan} ? 1 : 0);
+	$request->addResult(jobs => $s->{jobs} // 1);
 	$request->addResult(scan_done => $s->{scan_done} ? 1 : 0);
 	$request->addResult(running => $s->{running}) if defined $s->{running};
 	$request->setStatusDone;
@@ -281,7 +351,8 @@ sub _cli_status {
 
 sub status {
 	my $c = $STORE ? $STORE->counts : { ok => 0, failed => 0 };
-	return { %{ $WORKER ? $WORKER->status : {} }, done => $c->{ok}, failed => $c->{failed}, total => library_total(), sox => $SOX ? 1 : 0 };
+	return { %{ $WORKER ? $WORKER->status : {} }, done => $c->{ok}, failed => $c->{failed}, dr => $c->{dr}, dr_done => $c->{drv},
+		total => library_total(), sox => $SOX ? 1 : 0, cores => cores(), numpy => $PYTHON ? 1 : 0 };
 }
 
 sub set_scan { $WORKER->set_scan($_[0] && $SOX) if $WORKER }

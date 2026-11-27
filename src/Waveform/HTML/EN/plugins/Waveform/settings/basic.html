@@ -5,13 +5,25 @@
 		<label for="pref_scan">[% "PLUGIN_WAVEFORM_SCAN_ON" | string %]</label>
 	[% END %]
 
+	[% WRAPPER setting title="PLUGIN_WAVEFORM_JOBS" desc="PLUGIN_WAVEFORM_JOBS_DESC" %]
+		<select name="pref_jobs" id="pref_jobs">
+			<option value="0" [% IF !prefs.pref_jobs %]selected[% END %]>[% "PLUGIN_WAVEFORM_JOBS_AUTO" | string %] ([% autoJobs %])</option>
+			[% FOREACH o = jobOptions %]
+			<option value="[% o.value %]" [% IF prefs.pref_jobs == o.value %]selected[% END %]>[% o.value %]</option>
+			[% END %]
+		</select>
+		<span>[% "PLUGIN_WAVEFORM_CORES" | string %]: [% waveStatus.cores %]</span>
+	[% END %]
+
 	[% WRAPPER setting title="PLUGIN_WAVEFORM_STATUS" desc="PLUGIN_WAVEFORM_STATUS_DESC" %]
 		[% IF !waveStatus.sox %]
 		<div>[% "PLUGIN_WAVEFORM_NO_SOX" | string %]</div>
 		[% ELSE %]
 		<div>[% "PLUGIN_WAVEFORM_DONE" | string %]: [% waveStatus.done %] / [% waveStatus.total %] ([% waveStatus.percent %]%)[% IF waveStatus.failed %], [% "PLUGIN_WAVEFORM_FAILED" | string %]: [% waveStatus.failed %][% END %]</div>
+		<div>[% "PLUGIN_WAVEFORM_DR_DONE" | string %]: [% waveStatus.dr_done %] / [% waveStatus.total %] ([% waveStatus.dr_percent %]%)[% IF !waveStatus.numpy %] &mdash; [% "PLUGIN_WAVEFORM_NO_NUMPY" | string %][% END %]</div>
 		<div>
-			[% IF waveStatus.running_path %][% "PLUGIN_WAVEFORM_NOW" | string %]: [% waveStatus.running_path | html %]
+			[% IF waveStatus.running_paths.size %][% "PLUGIN_WAVEFORM_NOW" | string %]:
+			[% FOREACH p = waveStatus.running_paths %]<div>[% p | html %]</div>[% END %]
 			[% ELSIF waveStatus.scan_done %][% "PLUGIN_WAVEFORM_ALL_DONE" | string %]
 			[% ELSIF !waveStatus.scan %][% "PLUGIN_WAVEFORM_SCAN_OFF" | string %]
 			[% ELSE %][% "PLUGIN_WAVEFORM_IDLE" | string %][% END %]

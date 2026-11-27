@@ -1,9 +1,13 @@
 package Plugins::Waveform::Command;
 
-# Iz LMS url-a pesme pravi $item za Worker, i bash komandu koja racuna talas:
-#   nice ionice sox <fajl> -t raw -e signed -b 16 -c 1 - [trim S =E] lowpass 10000 rate -q 11025 | nice perl ... Wave::main
-# Formate koje sox ne cita (ALAC/AAC, APE, WavPack) prvo dekoduje LMS-ov program u WAV (kao u convert.conf):
-#   nice faad|mac|wvunpack ... | nice sox --ignore-length -t wav - ... | nice perl ...
+# Iz LMS url-a pesme pravi $item za Worker, i bash komandu koja u jednom dekodovanju racuna talas i
+# dinamicki opseg:
+#   sox -D <fajl> -t wav -e signed -b 16 -c 2 - [trim S =E] [DSD: rate -m 88200 sinc -24k]
+#     | DR filter (dr.py sa numpy-jem, ili perl DR::main) -- <izlaz>.dr       (WAV prolazi nepromenjen)
+#     | sox --ignore-length -t wav - -t raw -e signed -b 16 -c 1 - lowpass 10000 rate -q 11025
+#     | perl ... Wave::main -- <izlaz>
+# svaki deo sa nice/ionice. Formate koje sox ne cita (ALAC/AAC, APE, WavPack) prvo dekoduje LMS-ov
+# program u WAV (kao u convert.conf): faad|mac|wvunpack ... | sox --ignore-length -t wav - ...
 # Cist Perl, bez Slim zavisnosti.
 
 use strict;
@@ -12,6 +16,7 @@ use warnings;
 use Plugins::Waveform::Wave;
 
 use constant LOWPASS => 10000;
+use constant DSD_RATE => 88200;    # DSD -> PCM za dinamicki opseg (i dalje za talas)
 
 # LMS content_type -> pass (0: PCM, 1: DSD).
 our %TYPES = (flc => 0, mp3 => 0, wav => 0, aif => 0, ogg => 0, ops => 0, dsf => 1, dff => 1,
@@ -70,7 +75,7 @@ sub shell_quote {
 sub _num { my $v = sprintf '%.3f', shift; $v =~ s/\.?0+\z//; return $v }
 
 # build(item => $item, out => $json, sox => $sox, perl => $perl, root => $plugins_root, nice => [...],
-#       decoders => { faad => putanja, mac => ..., wvunpack => ... })
+#       decoders => { faad => putanja, mac => ..., wvunpack => ... }[, python => python3 sa numpy-jem])
 sub build {
 	my (%a) = @_;
 	my $it = $a{item};
@@ -83,15 +88,23 @@ sub build {
 			: $prog eq 'mac' ? ($bin, $it->{file}, '-', '-d')
 			: ($bin, $it->{file}, '-wq', '-o', '-');
 	}
-	my @sox = ($a{sox}, '-V1', (@dec ? ('--ignore-length', '-t', 'wav', '-') : $it->{file}),
-		'-t', 'raw', '-e', 'signed', '-b', '16', '-c', '1', '-');
+	# 1. dekodovanje: stereo 16-bit WAV u izvornoj frekvenciji (bez dithera), mono se udvostruci.
+	#    DSD: u PCM 88.2 kHz, ultrazvucni sum DSD-a iznad 24 kHz se odseca (inace bi dizao vrhove).
+	my @sox = ($a{sox}, '-V1', '-D', (@dec ? ('--ignore-length', '-t', 'wav', '-') : $it->{file}),
+		'-t', 'wav', '-e', 'signed', '-b', '16', '-c', '2', '-');
 	push @sox, 'trim', _num($it->{start}), (defined $it->{end} ? '=' . _num($it->{end}) : ()) if defined $it->{start};
-	# lowpass pre brze konverzije: 'rate -q' nema anti-alias filter, pa bi ultrazvucni sum DSD-a (i PCM-a
-	# prepisanog sa SACD-a) presao u talas kao skoro konstantan nivo blizu pune skale. 10 kHz je ispod
-	# Nyquist-a svakog ulaza, a za prikaz je dovoljno.
-	push @sox, 'lowpass', LOWPASS, 'rate', '-q', Plugins::Waveform::Wave::RATE();
+	push @sox, 'rate', '-m', DSD_RATE, 'sinc', '-24k' if ($TYPES{$type} // 0) == 1;
+	# 2. dinamicki opseg (filter propusta WAV dalje)
+	my @dr = $a{python}
+		? ($a{python}, '-I', "$a{root}/Plugins/Waveform/dr.py", "$a{out}.dr")
+		: ($a{perl}, '-I', $a{root}, '-MPlugins::Waveform::DR', '-e', 'Plugins::Waveform::DR::main()', '--', "$a{out}.dr");
+	# 3. mono za talas. lowpass pre brze konverzije: 'rate -q' nema anti-alias filter, pa bi ultrazvucni
+	#    sum (PCM prepisan sa SACD-a) presao u talas kao skoro konstantan nivo blizu pune skale. 10 kHz je
+	#    ispod Nyquist-a svakog ulaza, a za prikaz je dovoljno.
+	my @mono = ($a{sox}, '-V1', '--ignore-length', '-t', 'wav', '-', '-t', 'raw', '-e', 'signed', '-b', '16', '-c', '1', '-',
+		'lowpass', LOWPASS, 'rate', '-q', Plugins::Waveform::Wave::RATE());
 	my @perl = ($a{perl}, '-I', $a{root}, '-MPlugins::Waveform::Wave', '-e', 'Plugins::Waveform::Wave::main()', '--', $a{out});
-	return 'set -o pipefail; ' . join(' | ', map { join ' ', map { shell_quote($_) } @nice, @$_ } grep { @$_ } \@dec, \@sox, \@perl);
+	return 'set -o pipefail; ' . join(' | ', map { join ' ', map { shell_quote($_) } @nice, @$_ } grep { @$_ } \@dec, \@sox, \@dr, \@mono, \@perl);
 }
 
 1;

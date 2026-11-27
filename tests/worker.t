@@ -131,4 +131,46 @@ ok $store->{f}{'file:///m/70.flac'}, 'zaglavljen = neuspeh';
 
 is $w->want({ url => 'x' }), 0, 'neispravan zahtev';
 
+# vise poslova istovremeno
+{
+	my (@sp2);
+	my $st2 = FakeStore->new;
+	my %L2 = (0 => [ map { it($_) } 101 .. 106 ]);
+	my $w2 = Plugins::Waveform::Worker->new(store => $st2, tmpdir => $tmp, timer => $timer, cancel_timer => $cancel,
+		spawn => sub { my $p = $spawn->(@_); push @sp2, $p; $p }, command => sub { "CMD $_[0]{file} OUT=$_[1]" },
+		library => sub { my ($pass, $after) = @_; [ grep { $_->{id} > $after } @{ $L2{$pass} || [] } ] }, scan => 1, jobs => 3);
+	@T = ();
+	$w2->rescan;
+	run_timers();
+	is scalar @sp2, 3, 'tri posla istovremeno';
+	is_deeply [ map { /(\d+)\.flac/ } map { $_->{cmd} } @sp2 ], [ 101, 102, 103 ], 'redom iz biblioteke';
+	is scalar @{ $w2->status->{running_all} }, 3, 'status: sva tri';
+	# pesma koja krene: prekida se najnoviji pozadinski posao
+	is $w2->want(it(150)), 2, 'want dok su sva mesta zauzeta';
+	ok $sp2[2]{killed} && !$sp2[1]{killed} && !$sp2[0]{killed}, 'prekinut samo jedan (najnoviji)';
+	is $w2->want(it(150)), 2, 'isti zahtev ne prekida jos jedan';
+	ok !$sp2[1]{killed}, 'drugi i dalje radi';
+	$sp2[2]{on_exit}->(143);
+	run_timers();
+	like $sp2[3]{cmd}, qr{/m/150\.flac}, 'odmah pesma koja svira';
+	finish($sp2[0], 1);
+	run_timers();
+	like $sp2[4]{cmd}, qr{/m/103\.flac}, 'prekinuta pesma ponovo';
+	# manje poslova: novi se ne pokrecu dok ih ne bude manje od 1
+	$w2->set_jobs(1);
+	finish($sp2[1], 1);
+	finish($sp2[3], 1);
+	run_timers();
+	is scalar @sp2, 5, 'set_jobs(1): ceka da ostane jedan';
+	finish($sp2[4], 1);
+	run_timers();
+	is scalar @sp2, 6, 'pa jedan po jedan';
+	$w2->set_jobs(4);
+	run_timers();
+	is scalar @sp2, 8, 'set_jobs(4): popunjava (ostale su jos dve pesme)';
+	is $w2->status->{jobs}, 4, 'status: jobs';
+	is(Plugins::Waveform::Worker->new(jobs => 99, store => $st2)->status->{jobs}, Plugins::Waveform::Worker::MAX_JOBS(), 'najvise MAX_JOBS');
+	$w2->stop;
+}
+
 done_testing;

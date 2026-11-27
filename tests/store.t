@@ -21,7 +21,20 @@ $s->fail('file:///m/x.dsf', 1, 2, 1000);
 is $s->get('file:///m/x.dsf'), undef, 'neuspeh nema talas';
 ok $s->fresh('file:///m/x.dsf', 1, 2, 1000 + 3600), 'neuspeh se ne ponavlja odmah';
 ok !$s->fresh('file:///m/x.dsf', 1, 2, 1000 + 8 * 86400), 'posle 7 dana ponovo';
-is_deeply $s->counts, { ok => 1, failed => 1 }, 'brojevi';
+is_deeply $s->counts, { ok => 1, failed => 1, dr => 0, drv => 1 }, 'brojevi';
+
+# dinamicki opseg uz talas
+my $d1 = 'file:///m/dr.flac';
+$s->put($d1, 1, 2, { peak => [1], rms => [1], dr => { dr => 11.46, peak => -0.3 } });
+is $s->get($d1)->{dr}, 11.46, 'DR upisan';
+is $s->get($d1)->{dr_peak}, -0.3, 'vrh u dBFS';
+ok $s->fresh($d1, 1, 2), 'talas sa DR-om je svez';
+is_deeply $s->drs($d1, $u, 'file:///nema'), { $d1 => 11.46 }, 'drs: samo izmereni';
+is Plugins::Waveform::Store::album_dr(11.46, 12.5, 9.4), 11, 'album: prosek zaokruzenih (11 + 13 + 9) / 3';
+is Plugins::Waveform::Store::album_dr(), undef, 'album bez pesama';
+is_deeply $s->counts, { ok => 2, failed => 1, dr => 1, drv => 2 }, 'brojevi sa DR-om';
+$s->put('qobuz://2.flac', 0, 0, { peak => [1], rms => [1] }, undef, drv => 0);
+is $s->counts->{drv}, 2, 'strim nije prosao merenje DR-a';
 
 $s->close;
 $s = Plugins::Waveform::Store->new("$d/w.db");
@@ -32,12 +45,26 @@ $s->close;
 { my $dbh = DBI->connect("dbi:SQLite:dbname=$d/w.db", '', '', { RaiseError => 1 }); $dbh->do('PRAGMA user_version = 1'); $dbh->disconnect }
 $s = Plugins::Waveform::Store->new("$d/w.db");
 is $s->get($u), undef, 'stara verzija racunanja: obrisano';
+$s->close;
+# baza iz 0.5 (bez kolona za DR): talasi ostaju, ali se racunaju ponovo (sa DR-om)
+{
+	my $dbh = DBI->connect("dbi:SQLite:dbname=$d/old.db", '', '', { RaiseError => 1 });
+	$dbh->do('CREATE TABLE waves (url TEXT PRIMARY KEY, mtime INTEGER, size INTEGER, ok INTEGER NOT NULL, points INTEGER, peak BLOB, rms BLOB, updated INTEGER NOT NULL)');
+	$dbh->do("INSERT INTO waves VALUES ('file:///o.flac', 1, 2, 1, 1, ?, ?, 5)", undef, pack('n', 7), pack('n', 6));
+	$dbh->do('PRAGMA user_version = 2');
+	$dbh->disconnect;
+}
+$s = Plugins::Waveform::Store->new("$d/old.db");
+is $s->get('file:///o.flac')->{rms}[0], 6, '0.5 baza: talas ostaje';
+ok !$s->fresh('file:///o.flac', 1, 2), '0.5 baza: DR jos nije meren, racuna se ponovo';
+$s->close;
+$s = Plugins::Waveform::Store->new("$d/w.db");
 $s->put($u, 1, 2, { peak => [1], rms => [1] });
 $s->close;
 $s = Plugins::Waveform::Store->new("$d/w.db");
 ok $s->get($u), 'nova verzija ostaje';
 $s->clear;
-is_deeply $s->counts, { ok => 0, failed => 0 }, 'clear';
+is_deeply $s->counts, { ok => 0, failed => 0, dr => 0, drv => 0 }, 'clear';
 
 # talas strima (waveform put): provera ulaza
 my $pw = Plugins::Waveform::Store::parse_wave(join(',', (500) x 400), join(',', (250) x 400));

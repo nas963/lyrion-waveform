@@ -7,7 +7,10 @@
  * boja se sakriva, a preko nje se crta canvas sa talasom. Talas se trazi od LMS-a
  * (["waveform","get","url:..."]) za lokalne fajlove i strimove sa snimljenim talasom (plugin VUMeter);
  * dok ga nema, traka je ista kao pre.
- * Tanka traka u donjem delu ekrana (.np-bar) se ne dira. Sve je u jednoj funkciji.
+ * Tanka traka u donjem delu ekrana (.np-bar) se ne dira. Dinamicki opseg pesme (kad je izmeren) se
+ * dodaje na kraj reda sa formatom fajla (.np-tech, i u donjoj traci .np-bar-tech): "DR12", u opisu i DR
+ * albuma i vrh u dBFS.
+ * Sve je u jednoj funkciji.
  */
 (function () {
     'use strict';
@@ -60,8 +63,32 @@
         }
     }
 
+    // talas je tu, a DR jos nije izmeren (talas iz ranije verzije, racuna se ponovo): pitaj ponovo, a talas
+    // ostaje na ekranu
+    function refreshDr(url, w) {
+        if (w.drBusy || w.drTries >= 40 || Date.now() < (w.drRetry || 0)) {
+            return;
+        }
+        w.drBusy = true;
+        w.drTries = (w.drTries || 0) + 1;
+        lmsCommand("", ["waveform", "get", "url:" + url]).then(function (resp) {
+            var res = (resp && resp.data && resp.data.result) || {};
+            if (undefined !== res.dr) {
+                w.dr = +res.dr;
+                w.albumDr = undefined === res.album_dr ? null : +res.album_dr;
+                w.drPeak = undefined === res.dr_peak ? null : +res.dr_peak;
+            }
+        }).catch(function () {}).then(function () {
+            w.drBusy = false;
+            w.drRetry = Date.now() + (w.drTries < 15 ? RETRY_FAST * 2 : RETRY_MS * 2);
+        });
+    }
+
     function load(url) {
         var w = waves[url];
+        if (w && "ok" == w.state && null === w.dr && url.indexOf("file:") == 0) {
+            refreshDr(url, w);
+        }
         if (w && ("ok" == w.state || "none" == w.state || "loading" == w.state || ("wait" == w.state && Date.now() < w.retry))) {
             return w;
         }
@@ -73,6 +100,9 @@
             if (Array.isArray(res.rms) && res.rms.length) {
                 w.rms = res.rms.map(Number);
                 w.max = Math.max.apply(null, w.rms) || 1;
+                w.dr = undefined === res.dr ? null : +res.dr;
+                w.albumDr = undefined === res.album_dr ? null : +res.album_dr;
+                w.drPeak = undefined === res.dr_peak ? null : +res.dr_peak;
                 w.state = "ok";
             } else if ("not_ready" == res.error && tries < RETRY_LIMIT) {
                 w.state = "wait";
@@ -98,7 +128,8 @@
             "body.wf-np .np-pos, body.wf-np .np-duration { transform: translateY(-3px); }" +
             ".pbar.wf-on .value, .pbar.wf-on .buffer { opacity: 0 !important; }" +
             ".pbar .wf-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; display: none; }" +
-            ".pbar.wf-on .wf-canvas { display: block; }";
+            ".pbar.wf-on .wf-canvas { display: block; }" +
+            ".wf-dr { white-space: nowrap; }";
         document.head.appendChild(css);
     }
 
@@ -159,6 +190,36 @@
         }
     }
 
+    // "DR12" na kraju reda sa formatom; Material menja samo tekst tog reda, pa se element dodaje (i
+    // vraca ako ga Vue izbaci) u svakom koraku
+    function showDr(w) {
+        var dr = w && "ok" == w.state && null !== w.dr && !isNaN(w.dr) ? Math.round(w.dr) : null;
+        var techs = document.querySelectorAll(".np-tech, .np-bar-tech");
+        for (var i = 0; i < techs.length; ++i) {
+            var t = techs[i], el = t.querySelector(".wf-dr");
+            if (null === dr || !t.textContent.trim().length) {
+                if (el) {
+                    el.remove();
+                }
+                continue;
+            }
+            if (!el) {
+                el = document.createElement("span");
+                el.className = "wf-dr";
+                t.appendChild(el);
+            }
+            var text = " \u2022 DR" + dr;
+            var tip = "Dynamic range DR" + dr + (null !== w.albumDr ? ", album DR" + w.albumDr : "") +
+                (null !== w.drPeak ? ", peak " + w.drPeak.toFixed(1) + " dBFS" : "");
+            if (el.textContent != text) {
+                el.textContent = text;
+            }
+            if (el.title != tip) {
+                el.title = tip;
+            }
+        }
+    }
+
     function tick() {
         try {
             if (!np || np._isDestroyed) {
@@ -183,6 +244,7 @@
                     draw(bar, w, +cur.pospc || 0, !!ps.isplaying);
                 }
             }
+            showDr(w);
             if (document.body.classList.contains("wf-np") != any) {
                 document.body.classList.toggle("wf-np", any);
             }

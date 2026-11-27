@@ -18,7 +18,7 @@ PLUGIN = ROOT / 'src' / 'Waveform'
 NAME = 'Waveform'
 GITHUB = 'https://github.com/nas963/lyrion-waveform'
 BUILD_TIME = time.localtime()[:6]
-TEXT_SUFFIXES = {'.pm', '.txt', '.html', '.js', '.xml', '.css', '.md'}
+TEXT_SUFFIXES = {'.pm', '.txt', '.html', '.js', '.xml', '.css', '.md', '.py'}
 
 
 def strings(key):

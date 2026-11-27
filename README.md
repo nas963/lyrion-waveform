@@ -1,26 +1,30 @@
 # Waveform for Lyrion Music Server
 
-Computes the waveform of every track in the local library, the way Roon does, so a screen can draw it as soon as a track starts.
+Computes the waveform and the dynamic range (DR) of every track in the local library, the way Roon does, so a screen can show them as soon as a track starts.
 
-- **Background scan.** The plugin goes through the whole library one track at a time, at low priority (`nice`, `ionice`). PCM files go first and DSD goes last, because DSD is much slower to decode. On a large library the first pass can take days. After that, only new and changed tracks are computed.
+- **Background scan.** The plugin goes through the whole library at low priority (`nice`, `ionice`). PCM files go first and DSD goes last, because DSD is much slower to decode. On a large library the first pass can take days. After that, only new and changed tracks are computed, after each library scan of LMS.
+- **Tracks at the same time.** The settings choose how many tracks are computed at the same time, one per processor core (automatic: half of the cores). More is faster, as long as the disk keeps up.
+- **Dynamic range.** The same decoding pass measures the DR value with the algorithm of the DR Meter (Pleasurize Music Foundation), as Roon shows it: each channel is cut into 3-second blocks, and DR is the difference in dB between the second highest block peak and the RMS of the loudest 20% of blocks, averaged over the channels. The album DR is the rounded average of the rounded track values, once every track of the album is measured. DSD is measured after conversion to 88.2 kHz PCM with a 24 kHz low-pass. With `python3-numpy` installed the measurement is done in numpy (about 25% more time than a waveform alone); without it, in Perl (about twice the time). Waveforms from version 0.5 stay in place and get their DR in the next pass.
 - **Playing tracks go first.** When a track starts, its waveform and the next track's waveform are computed before anything else, even with the scan turned off. A 16/44.1 FLAC takes about a second, and a 24/192 track takes a few seconds.
 - **Storage.** Waveforms are kept in `<cachedir>/waveform.db` (SQLite, about 1.6 KB per track). Each one is stored with the file's mtime and size, so a changed file is computed again.
 - **Formats.** Decoding uses the `sox` that ships with LMS. ALAC/AAC, APE and WavPack are first decoded with the `faad`, `mac` and `wvunpack` that also ship with LMS. Supported formats are FLAC, ALAC, APE, WavPack, WAV, AIFF, MP3, AAC, Ogg, Opus, DSF and DFF, including tracks from cue sheets. DSD WavPack is not supported. Streamed tracks (Qobuz, TIDAL...) get a waveform from the [VU Meter](https://github.com/nas963/lyrion-vumeter) plugin, which records it while the track plays from start to end.
 
-Settings (Settings > Plugins > Waveform) let you turn the scan on or off, show how many tracks are done, and delete all waveforms so they are computed again.
+Settings (Settings > Plugins > Waveform) let you turn the scan on or off, choose how many tracks are computed at the same time, show how many tracks have a waveform and a DR value, and delete all waveforms so they are computed again.
 
 ## Using it
 
-[Cast Now Playing](https://github.com/nas963/lyrion-cast-nowplaying) 0.5+ draws the waveform in place of the progress bar on the TV.
+[Cast Now Playing](https://github.com/nas963/lyrion-cast-nowplaying) 0.5+ draws the waveform in place of the progress bar on the TV; 0.7.2+ adds the DR value to the format line ("… flc • DR12").
 
-In Material Skin, the progress bar on the Now Playing page becomes the waveform (also for streamed tracks with a recorded waveform). The played part is in the theme color, and clicking or dragging still seeks. The plugin adds a small marked block to `<prefs>/material-skin/custom.js` that loads `/plugins/Waveform/material/waveform-material.js`. Blocks added by other plugins are left untouched. The thin bar at the bottom of the screen stays as it is.
+In Material Skin, the progress bar on the Now Playing page becomes the waveform (also for streamed tracks with a recorded waveform). The played part is in the theme color, and clicking or dragging still seeks. The plugin adds a small marked block to `<prefs>/material-skin/custom.js` that loads `/plugins/Waveform/material/waveform-material.js`. Blocks added by other plugins are left untouched. The thin bar at the bottom of the screen stays as it is. The DR value is added to the end of the format line ("FLAC … • DR12"), on the Now Playing page and in the bottom bar; hovering over it shows the album DR and the peak in dBFS.
 
 JSON-RPC:
 
 ```
-["waveform", "get", "url:file:///music/..."]   -> points, peak[], rms[] (0..1000)  or  error: not_ready
+["waveform", "get", "url:file:///music/..."]   -> points, peak[], rms[] (0..1000), dr, dr_peak (dBFS),
+                                                  album_dr (when every track of the album is measured)
+                                                  or  error: not_ready
 ["waveform", "get", "track_id:123"]
-["waveform", "status"]                         -> done, failed, total, scan, scan_done, running
+["waveform", "status"]                         -> done, failed, total, dr, dr_done, scan, scan_done, running, jobs
 ["waveform", "put", "url:qobuz://...", "peak:1,2,...", "rms:1,2,..."]
                                                stores the waveform of a track that is not a local file
                                                (50..2000 points, 0..1000); sent by the VU Meter service
