@@ -10,6 +10,8 @@ package Plugins::Waveform::Plugin;
 #   waveform status                         -> done, failed, total, scan, running
 #   waveform ready <url>                    (obavestenje kad je talas upisan; Cast ga prati)
 #
+# Material Skin: HTML/EN/plugins/Waveform/material/waveform-material.js crta talas umesto trake napretka.
+#
 # prefs plugin.waveform: scan  1 = skeniraj biblioteku u pozadini
 
 use strict;
@@ -29,6 +31,7 @@ use Slim::Utils::Prefs;
 use Slim::Utils::Timers;
 
 use Plugins::Waveform::Command;
+use Plugins::Waveform::MaterialBridge;
 use Plugins::Waveform::Runner;
 use Plugins::Waveform::Store;
 use Plugins::Waveform::Worker;
@@ -119,6 +122,10 @@ sub initPlugin {
 
 	Slim::Control::Request::subscribe(\&_on_newsong, [ ['playlist'], ['newsong'] ]);
 	Slim::Control::Request::subscribe(\&_on_rescan,  [ ['rescan'], ['done'] ]);
+
+	# Material Skin: talas umesto trake napretka (blok u <prefs>/material-skin/custom.js ucitava nasu skriptu)
+	my $mdir = File::Spec->catdir(Slim::Utils::Prefs::dir(), 'material-skin');
+	eval { Plugins::Waveform::MaterialBridge::install($mdir); 1 } or $log->error("Material Skin dodatak nije postavljen: $@");
 
 	# prvi korak tek kad se LMS smiri posle starta
 	_timer(30, sub { $WORKER->rescan if $WORKER });

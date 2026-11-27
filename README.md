@@ -13,6 +13,8 @@ Settings (Settings > Plugins > Waveform) let you turn the scan on or off, show h
 
 [Cast Now Playing](https://github.com/nas963/lyrion-cast-nowplaying) 0.5+ draws the waveform in place of the progress bar on the TV.
 
+In Material Skin, the progress bar on the Now Playing page becomes the waveform. The played part is in the theme color, and clicking or dragging still seeks. The plugin adds a small marked block to `<prefs>/material-skin/custom.js` that loads `/plugins/Waveform/material/waveform-material.js`. Blocks added by other plugins are left untouched. The thin bar at the bottom of the screen stays as it is.
+
 JSON-RPC:
 
 ```
