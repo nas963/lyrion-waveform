@@ -4,7 +4,7 @@
     <title lang="EN">Waveform</title>
   </details>
   <plugins>
-    <plugin name="Waveform" version="0.2.0" minTarget="8.0" maxTarget="*">
+    <plugin name="Waveform" version="0.3.0" minTarget="8.0" maxTarget="*">
       <title lang="EN">Waveform</title>
       <title lang="SR">Talasni oblik</title>
       <desc lang="EN">Computes the waveform of every track in the local library in the background (like Roon), so players and screens can show it as soon as a track starts.</desc>
@@ -12,8 +12,8 @@
       <creator>nas963</creator>
       <category>tools</category>
       <link>https://github.com/nas963/lyrion-waveform</link>
-      <url>https://github.com/nas963/lyrion-waveform/releases/download/v0.2.0/Waveform-0.2.0.zip</url>
-      <sha>9e968fb41e68a6e30c9fed87f3a96e38ab2aa5a5</sha>
+      <url>https://github.com/nas963/lyrion-waveform/releases/download/v0.3.0/Waveform-0.3.0.zip</url>
+      <sha>7f46fd7e8b0aec784a7104dddad75fecbccc2ee7</sha>
     </plugin>
   </plugins>
 </extensions>
