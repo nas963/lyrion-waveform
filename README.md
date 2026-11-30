@@ -2,6 +2,8 @@
 
 Computes the waveform and the dynamic range (DR) of every track in the local library, the way Roon does, so a screen can show them as soon as a track starts.
 
+**Discussion and support:** [Lyrion forum thread](https://forums.lyrion.org/forum/user-forums/3rd-party-software/1844521-announce-waveform-waveforms-and-dynamic-range-dr-in-material-skin) · Bug reports: [GitHub issues](https://github.com/nas963/lyrion-waveform/issues)
+
 ![Material Skin Now Playing: the waveform replaces the progress bar, DR6 at the end of the format line](docs/material-needles.jpg)
 
 *Material Skin with Waveform: the waveform in place of the progress bar, the DR value at the end of the format line. The meters come from the [VU Meter](https://github.com/nas963/lyrion-vumeter) plugin. Album: Nine Inch Nails – Ghosts I–IV ([CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/us/)).*
