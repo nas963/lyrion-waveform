@@ -32,13 +32,15 @@ JSON-RPC:
                                                   album_dr (when every track of the album is measured)
                                                   or  error: not_ready
 ["waveform", "get", "track_id:123"]
-["waveform", "status"]                         -> done, failed, total, dr, dr_done, scan, scan_done, running, jobs
+["waveform", "status"]                         -> done, failed, total, dr, dr_done, scan, scan_done, running, jobs, halted
 ["waveform", "put", "url:qobuz://...", "peak:1,2,...", "rms:1,2,..."]
                                                stores the waveform of a track that is not a local file
                                                (50..2000 points, 0..1000); sent by the VU Meter service
 ```
 
 `get` on a track without a waveform puts it at the front of the queue. When a waveform is stored, the plugin sends the notification `waveform ready <url>`.
+
+When a track cannot be read, the reason (the error from sox or the decoder) goes to the server log at the ERROR level: the first 5 failures after a start, then every 100th. If 20 tracks in a row fail, the background scan pauses (the settings page and `halted` in the status say so). It continues when a track succeeds, after the next library rescan, or when the scan is switched off and on in the settings.
 
 ## Install
 

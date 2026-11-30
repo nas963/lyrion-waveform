@@ -8,12 +8,15 @@ package Plugins::Waveform::Worker;
 #
 # Worker->new(
 #   store   => Plugins::Waveform::Store,
-#   spawn   => sub(cmd => $sh_komanda, out => $izlaz, on_exit => sub($status)) -> objekat sa ->kill,
-#   command => sub($item, $izlaz_json) -> bash komanda,
+#   spawn   => sub(cmd => $sh_komanda, out => $izlaz, on_exit => sub($status[, $stderr])) -> objekat sa ->kill,
+#   command => sub($item, $izlaz_json) -> sh komanda,
 #   tmpdir  => folder za privremene izlaze,
 #   library => sub($pass, $posle_id, $koliko) -> [ $item | { id, skip => 1 }, ... ] po id-u, prazno kad pass nema vise,
 #   timer   => sub($sekundi, $cb) -> $h,  cancel_timer => sub($h),
 #   on_ready => sub($url) (talas upisan), paused => sub -> 1 dok LMS skenira biblioteku, scan => 0|1,
+#   on_fail => sub($item, $greska, $zaredom) (pesma nije uspela), on_halt => sub($zaredom, $greska)
+#              (FAIL_STOP neuspeha zaredom: pozadinsko skeniranje stoji dok neka pesma ne uspe, do sledeceg
+#              skeniranja biblioteke ili dok se skeniranje ne iskljuci i ponovo ukljuci),
 #   jobs => broj istovremenih poslova (1..MAX_JOBS))
 # Posao je gotov kad je napisan $izlaz (talas); dinamicki opseg je u "$izlaz.dr" (DR::read_file), ako
 # je izmeren; ide u bazu uz talas ($w->{dr}).
@@ -32,10 +35,12 @@ use constant GAP     => 0.5;    # s izmedju dva pozadinska posla
 use constant PAUSE   => 30;     # s, ponovna provera dok LMS skenira
 use constant TIMEOUT => 900;    # s, zaglavljen posao (mrezni disk) se prekida
 use constant MAX_JOBS => 16;
+use constant FAIL_STOP => 20;   # neuspeha zaredom posle kojih pozadinsko skeniranje staje
 
 sub new {
 	my ($class, %a) = @_;
-	my $self = bless { %a, prio => [], bg => [], pass => 0, cursor => 0, scan_done => 0, seq => 0, run => [] }, $class;
+	my $self = bless { %a, prio => [], bg => [], pass => 0, cursor => 0, scan_done => 0, seq => 0, run => [],
+		fails_row => 0, halted => 0 }, $class;
 	$self->{scan} = $a{scan} ? 1 : 0;
 	$self->{jobs} = _jobs($a{jobs});
 	return $self;
@@ -80,7 +85,9 @@ sub set_scan {
 	my ($self, $on) = @_;
 	$self->{scan} = $on ? 1 : 0;
 	$self->{bg} = [] unless $on;
-	$self->_kick if $on;
+	# ponovo ukljuceno: prolaz ispocetka (gotove pesme se samo preskacu), jer je red izbacen kad je
+	# iskljuceno a kursor je vec iza njega; i novi pokusaj posle zaustavljanja zbog neuspeha
+	$self->rescan if $on;
 	return;
 }
 
@@ -96,7 +103,7 @@ sub set_jobs {
 # rescan(): biblioteka se promenila (LMS je zavrsio skeniranje): pozadinski prolaz ispocetka
 sub rescan {
 	my ($self) = @_;
-	@$self{qw(pass cursor scan_done)} = (0, 0, 0);
+	@$self{qw(pass cursor scan_done fails_row halted)} = (0, 0, 0, 0, 0);
 	$self->{bg} = [];
 	$self->_kick;
 	return;
@@ -129,6 +136,8 @@ sub status {
 		scan        => $self->{scan},
 		pass        => $self->{pass},
 		scan_done   => $self->{scan_done},
+		halted      => $self->{halted},
+		fails_row   => $self->{fails_row},
 	};
 }
 
@@ -182,7 +191,7 @@ sub _pump {
 			$self->_start($item, 0);
 			next;
 		}
-		return unless $self->{scan} && !$self->{scan_done};
+		return unless $self->{scan} && !$self->{scan_done} && !$self->{halted};
 		if ($self->{paused} && $self->{paused}->()) {
 			$self->_kick(PAUSE);
 			return;
@@ -209,9 +218,8 @@ sub _start {
 		$self->{spawn}->(cmd => $self->{command}->($item, $out), out => $out, on_exit => sub { $self->_on_exit($job, @_) });
 	};
 	if (!$proc) {
-		warn "Waveform: pokretanje nije uspelo: $@" if $@;
 		$self->_drop($job);
-		$self->{store}->fail($item->{url}, $item->{mtime}, $item->{size}, $self->_now);
+		$self->_failed($item, $@ ? "could not start: $@" : 'could not start');
 		return;
 	}
 	$job->{proc} = $proc;
@@ -224,6 +232,20 @@ sub _start {
 	return;
 }
 
+# pesma nije uspela: u bazu kao neuspeh, javlja se spolja; posle FAIL_STOP zaredom pozadina staje
+sub _failed {
+	my ($self, $it, $err) = @_;
+	$err =~ s/\s+\z// if defined $err;
+	$self->{store}->fail($it->{url}, $it->{mtime}, $it->{size}, $self->_now);
+	my $n = ++$self->{fails_row};
+	if ($self->{on_fail}) { eval { $self->{on_fail}->($it, $err, $n); 1 } or warn "Waveform on_fail: $@" }
+	if ($n >= FAIL_STOP && !$self->{halted}) {
+		$self->{halted} = 1;    # red (bg) ostaje: kad se nastavi, ide od iste pesme
+		if ($self->{on_halt}) { eval { $self->{on_halt}->($n, $err); 1 } or warn "Waveform on_halt: $@" }
+	}
+	return;
+}
+
 sub _drop {
 	my ($self, $job) = @_;
 	@{ $self->{run} } = grep { $_ != $job } @{ $self->{run} };
@@ -231,7 +253,7 @@ sub _drop {
 }
 
 sub _on_exit {
-	my ($self, $job, $status) = @_;
+	my ($self, $job, $status, $err) = @_;
 	return if $job->{stopped};
 	$self->_drop($job);
 	if (my $t = delete $job->{timeout}) {
@@ -250,9 +272,13 @@ sub _on_exit {
 	elsif ($w) {
 		$self->{store}->put($it->{url}, $it->{mtime}, $it->{size}, $w, $self->_now);
 		$self->{on_ready}->($it->{url}) if $self->{on_ready};
+		$self->{fails_row} = 0;
+		$self->{halted} = 0;    # pesma je uspela: uzrok je otklonjen, skeniranje ide dalje
 	}
 	else {
-		$self->{store}->fail($it->{url}, $it->{mtime}, $it->{size}, $self->_now);
+		$err = 'timed out after ' . TIMEOUT . ' s' if $job->{timed_out};
+		$err = "exit status $status" unless defined $err && $err =~ /\S/;
+		$self->_failed($it, $err);
 	}
 	$self->_kick(@{ $self->{prio} } ? 0 : GAP);
 	return;

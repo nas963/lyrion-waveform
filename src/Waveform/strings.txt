@@ -70,6 +70,10 @@ PLUGIN_WAVEFORM_SCAN_OFF
 	EN	The scan is off.
 	SR	Skeniranje je isključeno.
 
+PLUGIN_WAVEFORM_HALTED
+	EN	Paused: many tracks in a row could not be read. The reason is in the server log (Waveform, ERROR). The scan continues when a track succeeds, after the next library rescan, or when you switch the scan off and on.
+	SR	Zaustavljeno: mnogo pesama zaredom nije moglo da se pročita. Razlog je u logu servera (Waveform, ERROR). Skeniranje se nastavlja kad neka pesma uspe, posle sledećeg skeniranja biblioteke, ili kad isključite i ponovo uključite skeniranje.
+
 PLUGIN_WAVEFORM_IDLE
 	EN	Waiting (the library scan of the server runs, or the next step is about to start).
 	SR	Čeka (server skenira biblioteku, ili sledeći korak upravo kreće).

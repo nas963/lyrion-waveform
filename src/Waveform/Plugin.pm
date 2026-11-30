@@ -11,7 +11,8 @@ package Plugins::Waveform::Plugin;
 #   waveform get url:<url> | track_id:<id>  -> points, peak[], rms[] (0..1000)[, dr, dr_peak (dBFS),
 #                                              album_dr (kad je DR izmeren svim pesmama albuma)],
 #                                              ili error:not_ready
-#   waveform status                         -> done, failed, total, dr, scan, running, jobs
+#   waveform status                         -> done, failed, total, dr, scan, running, jobs, halted
+#                                              (halted: pozadina stoji posle niza neuspeha, vidi Worker)
 #   waveform put url:<url> peak:<a,b,..> rms:<a,b,..>
 #                                           upisuje talas pesme koja nije lokalni fajl (strim: Qobuz,
 #                                           TIDAL...); salje ga servis VU metra (plugin VUMeter), koji ga
@@ -112,13 +113,15 @@ sub initPlugin {
 			my $err = "$a{out}.err";
 			$log->info("talas: $a{cmd}");
 			return Plugins::Waveform::Runner->spawn(cmd => $a{cmd}, timer => \&_timer, errfile => $err, on_exit => sub {
+				my ($st) = @_;
+				my $e;
 				if (-s $err && open my $fh, '<', $err) {
 					local $/;
-					my $e = <$fh>;
-					$log->info('sox/perl: ' . substr($e, 0, 500));
+					$e = substr(<$fh> // '', 0, 500);
+					$log->info("sox/perl: $e");
 				}
 				unlink $err;
-				$cb->(@_);
+				$cb->($st, $e);    # Worker: tekst greske ide u log kad pesma ne uspe (_on_fail)
 			});
 		},
 		command => sub {
@@ -130,6 +133,8 @@ sub initPlugin {
 		timer        => \&_timer,
 		cancel_timer => \&_cancel_timer,
 		on_ready     => \&_ready,
+		on_fail      => \&_on_fail,
+		on_halt      => \&_on_halt,
 		paused       => sub { Slim::Music::Import->stillScanning ? 1 : 0 },
 	);
 
@@ -345,6 +350,7 @@ sub _cli_status {
 	$request->addResult(scan => $s->{scan} ? 1 : 0);
 	$request->addResult(jobs => $s->{jobs} // 1);
 	$request->addResult(scan_done => $s->{scan_done} ? 1 : 0);
+	$request->addResult(halted => $s->{halted} ? 1 : 0);
 	$request->addResult(running => $s->{running}) if defined $s->{running};
 	$request->setStatusDone;
 }
@@ -361,6 +367,31 @@ sub clear_all {
 	return unless $STORE && $WORKER;
 	$STORE->clear;
 	$WORKER->rescan;
+}
+
+# Neuspela pesma. Na nivou ERROR (vidi se i sa podrazumevanim logom), ali ne svaka: prvih FAIL_LOG od
+# starta, pa svaka FAIL_EVERY. Poruke su na engleskom: citaju ih korisnici u logu i na forumu.
+use constant FAIL_LOG   => 5;
+use constant FAIL_EVERY => 100;
+my $FAILS = 0;
+
+sub _on_fail {
+	my ($it, $err, $in_row) = @_;
+	my $n = ++$FAILS;
+	return unless $n <= FAIL_LOG || $n % FAIL_EVERY == 0;
+	$err = defined $err ? $err : 'unknown error';
+	$err =~ s/\s+/ /g;
+	$log->error(sprintf 'could not compute the waveform of %s: %s (failure %d since start%s)', $it->{file} // $it->{url}, $err, $n,
+		$n == FAIL_LOG ? '; from now on only every ' . FAIL_EVERY . 'th failure is logged' : '');
+}
+
+sub _on_halt {
+	my ($in_row, $err) = @_;
+	$err = defined $err ? $err : 'unknown error';
+	$err =~ s/\s+/ /g;
+	$log->error("$in_row tracks in a row failed, so the background scan is paused. Last error: $err. "
+		. 'It continues when a track succeeds, after the next library rescan, or when the scan is switched off and on '
+		. 'in Settings > Plugins > Waveform.');
 }
 
 sub _ready {

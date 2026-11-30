@@ -24,6 +24,7 @@
 		<div>
 			[% IF waveStatus.running_paths.size %][% "PLUGIN_WAVEFORM_NOW" | string %]:
 			[% FOREACH p = waveStatus.running_paths %]<div>[% p | html %]</div>[% END %]
+			[% ELSIF waveStatus.halted %][% "PLUGIN_WAVEFORM_HALTED" | string %]
 			[% ELSIF waveStatus.scan_done %][% "PLUGIN_WAVEFORM_ALL_DONE" | string %]
 			[% ELSIF !waveStatus.scan %][% "PLUGIN_WAVEFORM_SCAN_OFF" | string %]
 			[% ELSE %][% "PLUGIN_WAVEFORM_IDLE" | string %][% END %]

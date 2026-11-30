@@ -173,4 +173,54 @@ is $w->want({ url => 'x' }), 0, 'neispravan zahtev';
 	$w2->stop;
 }
 
+# neuspesi: tekst greske ide u on_fail; posle FAIL_STOP zaredom pozadina staje, uspeh je nastavlja
+{
+	my $stop = Plugins::Waveform::Worker::FAIL_STOP();
+	my %lib3 = (0 => [ map { it($_) } 201 .. 200 + 2 * $stop + 10 ]);
+	my (@sp3, @fails, @halts);
+	my $st3 = FakeStore->new;
+	my $w3 = Plugins::Waveform::Worker->new(store => $st3, tmpdir => $tmp, timer => $timer, cancel_timer => $cancel,
+		spawn => sub { my $p = $spawn->(@_); push @sp3, $p; $p }, command => sub { "CMD $_[0]{file} OUT=$_[1]" },
+		library => sub { my ($pass, $after) = @_; [ grep { $_->{id} > $after } @{ $lib3{$pass} || [] } ] },
+		on_fail => sub { push @fails, [ $_[0]{url}, $_[1], $_[2] ] }, on_halt => sub { push @halts, [@_] }, scan => 1, jobs => 1);
+	@T = ();
+	$w3->rescan;
+	for my $i (1 .. $stop) {
+		run_timers();
+		$sp3[-1]{on_exit}->(1, "sox FAIL formats: can't open input file\n");
+	}
+	run_timers();
+	is scalar @fails, $stop, "on_fail za svaki neuspeh ($stop)";
+	is $fails[0][1], "sox FAIL formats: can't open input file", 'on_fail dobija tekst greske (bez novog reda)';
+	is $fails[-1][2], $stop, 'on_fail: broj zaredom';
+	is scalar @halts, 1, 'on_halt jednom';
+	is $halts[0][0], $stop, 'on_halt: broj zaredom';
+	ok $w3->status->{halted}, 'status: halted';
+	is scalar @sp3, $stop, 'posle zaustavljanja nema novih pozadinskih poslova';
+	ok $st3->{f}{'file:///m/201.flac'}, 'neuspeh upisan u bazu';
+	# pesma koja svira se i dalje racuna; kad uspe, pozadina ide dalje
+	is $w3->want(it(299)), 2, 'want dok je zaustavljeno';
+	run_timers_once();
+	like $sp3[-1]{cmd}, qr{/m/299\.flac}, 'pesma koja svira se racuna';
+	finish($sp3[-1], 1);
+	ok !$w3->status->{halted}, 'uspeh: nije vise zaustavljeno';
+	is $w3->status->{fails_row}, 0, 'uspeh: brojac nula';
+	run_timers();
+	is $sp3[-1]{cmd} =~ m{/m/(\d+)\.flac} && $1, 200 + $stop + 1, 'pozadina ide dalje od sledece pesme u redu';
+	# bez teksta greske: izlazni kod
+	$sp3[-1]{on_exit}->(2);
+	is $fails[-1][1], 'exit status 2', 'bez stderr: exit status';
+	# ponovo zaustavljeno, pa iskljuci/ukljuci skeniranje
+	for (2 .. $stop) { run_timers(); $sp3[-1]{on_exit}->(1, 'x') }
+	ok $w3->status->{halted}, 'ponovo zaustavljeno';
+	is scalar @halts, 2, 'on_halt drugi put';
+	my $n = @sp3;
+	$w3->set_scan(0);
+	$w3->set_scan(1);
+	ok !$w3->status->{halted}, 'set_scan(1): nije vise zaustavljeno';
+	run_timers();
+	ok @sp3 > $n, 'set_scan(1): pozadina krece ponovo';
+	$w3->stop;
+}
+
 done_testing;
