@@ -28,7 +28,7 @@ for my $case ([ 'ceo fajl', "file://$d/t.wav", 0 ], [ 'cue deo 1-4 s', "file://$
 	unlink $out;
 	unlink "$out.dr";
 	my $cmd = Plugins::Waveform::Command::build(item => $it, out => $out, sox => $sox, perl => $^X, root => File::Spec->rel2abs($lib));
-	is system('/bin/bash', '-c', $cmd), 0, "$name: komanda";
+	is system('/bin/sh', '-c', $cmd), 0, "$name: komanda";
 	my $w = Plugins::Waveform::Wave::read_file($out);
 	ok $w, "$name: talas" or next;
 	# sinus 10000/32768 (-10.3 dBFS): DR ~0 (vrh sinusa = RMS * sqrt 2)
@@ -38,7 +38,7 @@ for my $case ([ 'ceo fajl', "file://$d/t.wav", 0 ], [ 'cue deo 1-4 s', "file://$
 	if ($py && !$cue) {
 		unlink "$out.dr";
 		my $c2 = Plugins::Waveform::Command::build(item => $it, out => $out, sox => $sox, perl => $^X, root => File::Spec->rel2abs($lib), python => $py);
-		is system('/bin/bash', '-c', $c2), 0, "$name: komanda sa numpy-jem";
+		is system('/bin/sh', '-c', $c2), 0, "$name: komanda sa numpy-jem";
 		my $d2 = Plugins::Waveform::DR::read_file("$out.dr");
 		ok $d2 && abs($d2->{dr} - $dr->{dr}) < 0.05, "$name: numpy = perl" . ($d2 ? " ($d2->{dr})" : '');
 	}

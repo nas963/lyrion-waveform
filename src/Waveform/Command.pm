@@ -1,6 +1,6 @@
 package Plugins::Waveform::Command;
 
-# Iz LMS url-a pesme pravi $item za Worker, i bash komandu koja u jednom dekodovanju racuna talas i
+# Iz LMS url-a pesme pravi $item za Worker, i POSIX sh komandu (bez bash-a, radi i na busybox-u) koja u jednom dekodovanju racuna talas i
 # dinamicki opseg:
 #   sox -D <fajl> -t wav -e signed -b 16 -c 2 - [trim S =E] [DSD: rate -m 88200 sinc -24k]
 #     | DR filter (dr.py sa numpy-jem, ili perl DR::main) -- <izlaz>.dr       (WAV prolazi nepromenjen)
@@ -104,7 +104,8 @@ sub build {
 	my @mono = ($a{sox}, '-V1', '--ignore-length', '-t', 'wav', '-', '-t', 'raw', '-e', 'signed', '-b', '16', '-c', '1', '-',
 		'lowpass', LOWPASS, 'rate', '-q', Plugins::Waveform::Wave::RATE());
 	my @perl = ($a{perl}, '-I', $a{root}, '-MPlugins::Waveform::Wave', '-e', 'Plugins::Waveform::Wave::main()', '--', $a{out});
-	return 'set -o pipefail; ' . join(' | ', map { join ' ', map { shell_quote($_) } @nice, @$_ } grep { @$_ } \@dec, \@sox, \@dr, \@mono, \@perl);
+	# bez 'set -o pipefail' (nema ga u dash-u ni u starijem busybox-u): Worker o uspehu sudi po izlaznom fajlu
+	return join(' | ', map { join ' ', map { shell_quote($_) } @nice, @$_ } grep { @$_ } \@dec, \@sox, \@dr, \@mono, \@perl);
 }
 
 1;

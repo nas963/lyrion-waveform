@@ -8,7 +8,7 @@ package Plugins::Waveform::Worker;
 #
 # Worker->new(
 #   store   => Plugins::Waveform::Store,
-#   spawn   => sub(cmd => $bash_komanda, out => $izlaz, on_exit => sub($status)) -> objekat sa ->kill,
+#   spawn   => sub(cmd => $sh_komanda, out => $izlaz, on_exit => sub($status)) -> objekat sa ->kill,
 #   command => sub($item, $izlaz_json) -> bash komanda,
 #   tmpdir  => folder za privremene izlaze,
 #   library => sub($pass, $posle_id, $koliko) -> [ $item | { id, skip => 1 }, ... ] po id-u, prazno kad pass nema vise,

@@ -1,6 +1,6 @@
 package Plugins::Waveform::Runner;
 
-# Pokretanje jedne bash komande u LMS-u: fork u sopstvenoj grupi procesa (kill pogadja i sox i perl),
+# Pokretanje jedne sh komande u LMS-u: fork u sopstvenoj grupi procesa (kill pogadja i sox i perl),
 # stdout u /dev/null, stderr u $errfile. Kraj procesa se proverava tajmerom (waitpid WNOHANG); LMS-ov
 # event loop ume sam da pokupi decu (waitpid tada vraca -1), zato uspeh ne zavisi od izlaznog koda:
 # Worker gleda da li je izlazni fajl napisan.
@@ -12,7 +12,7 @@ use POSIX ();
 
 use constant POLL => 0.25;
 
-# spawn(cmd => $bash, on_exit => sub($status), timer => sub($s, $cb), errfile => $path) -> $runner
+# spawn(cmd => $sh, on_exit => sub($status), timer => sub($s, $cb), errfile => $path) -> $runner
 sub spawn {
 	my ($class, %a) = @_;
 	STDOUT->flush;
@@ -27,7 +27,7 @@ sub spawn {
 			open STDIN, '<', '/dev/null';
 			open STDOUT, '>', '/dev/null';
 			open STDERR, '>', ($a{errfile} // '/dev/null') or open STDERR, '>', '/dev/null';
-			exec '/bin/bash', '-c', $a{cmd};
+			exec '/bin/sh', '-c', $a{cmd};    # POSIX sh: piCorePlayer (busybox) nema bash
 		};
 		POSIX::_exit(127);
 	}

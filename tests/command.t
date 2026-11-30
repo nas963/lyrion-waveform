@@ -32,9 +32,9 @@ ok((grep { $_ eq 'ape' } @some), 'ape sa mac');
 my %dec = (faad => '/b/faad', mac => '/b/mac', wvunpack => '/b/wvunpack');
 my %b = (out => '/o.json', sox => '/b/sox', perl => 'perl', root => '/p', decoders => \%dec);
 like $C->can('build')->(%b, item => { file => '/m/a.m4a', type => 'alc', start => 10, end => 20 }),
-	qr{^set -o pipefail; '/b/faad' '-q' '-w' '-f' '1' '/m/a.m4a' \| '/b/sox' '-V1' '-D' '--ignore-length' '-t' 'wav' '-' '-t' 'wav' .* 'trim' '10' '=20' \| }, 'ALAC: faad | sox (cue preko trim)';
-like $C->can('build')->(%b, item => { file => '/m/a.ape', type => 'ape' }), qr{^set -o pipefail; '/b/mac' '/m/a.ape' '-' '-d' \| '/b/sox' '-V1' '-D' '--ignore-length'}, 'APE: mac';
-like $C->can('build')->(%b, item => { file => '/m/a.wv', type => 'wvp' }), qr{^set -o pipefail; '/b/wvunpack' '/m/a.wv' '-wq' '-o' '-' \| }, 'WavPack: wvunpack';
+	qr{^'/b/faad' '-q' '-w' '-f' '1' '/m/a.m4a' \| '/b/sox' '-V1' '-D' '--ignore-length' '-t' 'wav' '-' '-t' 'wav' .* 'trim' '10' '=20' \| }, 'ALAC: faad | sox (cue preko trim)';
+like $C->can('build')->(%b, item => { file => '/m/a.ape', type => 'ape' }), qr{^'/b/mac' '/m/a.ape' '-' '-d' \| '/b/sox' '-V1' '-D' '--ignore-length'}, 'APE: mac';
+like $C->can('build')->(%b, item => { file => '/m/a.wv', type => 'wvp' }), qr{^'/b/wvunpack' '/m/a.wv' '-wq' '-o' '-' \| }, 'WavPack: wvunpack';
 like $C->can('build')->(%b, item => { file => '/m/a.dsf', type => 'dsf' }), qr{'-c' '2' '-' 'rate' '-m' '88200' 'sinc' '-24k' \| }, 'DSD: u PCM 88.2 kHz do 24 kHz';
 unlike $C->can('build')->(%b, item => { file => '/m/a.flac', type => 'flc' }), qr{'rate' '-m'}, 'PCM u izvornoj frekvenciji';
 like $C->can('build')->(%b, item => { file => '/m/a.flac', type => 'flc' }, python => '/usr/bin/python3'),
@@ -43,7 +43,7 @@ ok !eval { $C->can('build')->(%b, decoders => {}, item => { file => '/m/a.ape', 
 
 my $cmd = $C->can('build')->(item => { file => "/m/it's.flac", start => 12.5, end => 200 }, out => '/t/o.json',
 	sox => '/b/sox', perl => '/usr/bin/perl', root => '/p', nice => [ 'nice', '-n', '15' ]);
-is $cmd, q{set -o pipefail; 'nice' '-n' '15' '/b/sox' '-V1' '-D' '/m/it'\''s.flac' '-t' 'wav' '-e' 'signed' '-b' '16' '-c' '2' '-' 'trim' '12.5' '=200'}
+is $cmd, q{'nice' '-n' '15' '/b/sox' '-V1' '-D' '/m/it'\''s.flac' '-t' 'wav' '-e' 'signed' '-b' '16' '-c' '2' '-' 'trim' '12.5' '=200'}
 	. q{ | 'nice' '-n' '15' '/usr/bin/perl' '-I' '/p' '-MPlugins::Waveform::DR' '-e' 'Plugins::Waveform::DR::main()' '--' '/t/o.json.dr'}
 	. q{ | 'nice' '-n' '15' '/b/sox' '-V1' '--ignore-length' '-t' 'wav' '-' '-t' 'raw' '-e' 'signed' '-b' '16' '-c' '1' '-' 'lowpass' '10000' 'rate' '-q' '11025'}
 	. q{ | 'nice' '-n' '15' '/usr/bin/perl' '-I' '/p' '-MPlugins::Waveform::Wave' '-e' 'Plugins::Waveform::Wave::main()' '--' '/t/o.json'}, 'komanda';

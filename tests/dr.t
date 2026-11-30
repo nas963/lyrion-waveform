@@ -89,7 +89,7 @@ SKIP: {
 	open my $fh, '>:raw', "$tmp/in.wav" or die;
 	print {$fh} $src;
 	close $fh;
-	is system('/bin/bash', '-c', "$py -I $lib/dr.py $tmp/n.dr < $tmp/in.wav > $tmp/out.wav"), 0, 'dr.py radi';
+	is system('/bin/sh', '-c', "$py -I $lib/dr.py $tmp/n.dr < $tmp/in.wav > $tmp/out.wav"), 0, 'dr.py radi';
 	my $n = $D->can('read_file')->("$tmp/n.dr");
 	my ($p) = run_perl($src);
 	cmp_ok abs($n->{dr} - $p->{dr}), '<', 0.05, "numpy ($n->{dr}) = perl ($p->{dr})";
