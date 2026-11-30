@@ -12,7 +12,7 @@ package Plugins::Waveform::Plugin;
 #                                              album_dr (kad je DR izmeren svim pesmama albuma)],
 #                                              ili error:not_ready
 #   waveform status                         -> done, failed, total, dr, scan, running, jobs, halted
-#                                              (halted: pozadina stoji posle niza neuspeha, vidi Worker)
+#                                              (halted: background scan paused after many failures, see Worker)
 #   waveform put url:<url> peak:<a,b,..> rms:<a,b,..>
 #                                           upisuje talas pesme koja nije lokalni fajl (strim: Qobuz,
 #                                           TIDAL...); salje ga servis VU metra (plugin VUMeter), koji ga
@@ -84,18 +84,18 @@ sub initPlugin {
 	unlink glob("$TMP/job-*"), File::Spec->catfile($TMP, 'last-error.log');    # last-error.log: do 0.5
 	$STORE = eval { Plugins::Waveform::Store->new(File::Spec->catfile($cache, 'waveform.db')) };
 	if (!$STORE) {
-		$log->error("baza talasa: $@");
+		$log->error("waveform database: $@");
 		return;
 	}
 	$SOX = Slim::Utils::Misc::findbin('sox');
-	$log->error('sox nije nadjen: talasi se ne racunaju') unless $SOX;
+	$log->error('sox not found: no waveforms are computed') unless $SOX;
 	for my $p (qw(faad mac wvunpack)) {
 		my $bin = Slim::Utils::Misc::findbin($p);
-		if ($bin) { $DEC{$p} = $bin } else { $log->warn("$p nije nadjen: ti formati se preskacu") }
+		if ($bin) { $DEC{$p} = $bin } else { $log->warn("$p not found: those formats are skipped") }
 	}
 
 	$PYTHON = _numpy_python();
-	$log->info($PYTHON ? "dinamicki opseg: $PYTHON (numpy)" : 'dinamicki opseg: perl (nema python3 + numpy, sporije)');
+	$log->info($PYTHON ? "dynamic range: $PYTHON (numpy)" : 'dynamic range: Perl (no python3 with numpy, slower)');
 
 	my @nice = ('nice', '-n', '15');
 	push @nice, 'ionice', '-c3' if Slim::Utils::Misc::findbin('ionice') || -x '/usr/bin/ionice';
@@ -111,7 +111,7 @@ sub initPlugin {
 			return undef unless $SOX;
 			my $cb = $a{on_exit};
 			my $err = "$a{out}.err";
-			$log->info("talas: $a{cmd}");
+			$log->info("waveform: $a{cmd}");
 			return Plugins::Waveform::Runner->spawn(cmd => $a{cmd}, timer => \&_timer, errfile => $err, on_exit => sub {
 				my ($st) = @_;
 				my $e;
@@ -121,7 +121,7 @@ sub initPlugin {
 					$log->info("sox/perl: $e");
 				}
 				unlink $err;
-				$cb->($st, $e);    # Worker: tekst greske ide u log kad pesma ne uspe (_on_fail)
+				$cb->($st, $e);    # Worker: the error text is logged when the track fails (_on_fail)
 			});
 		},
 		command => sub {
@@ -148,7 +148,7 @@ sub initPlugin {
 
 	# Material Skin: talas umesto trake napretka (blok u <prefs>/material-skin/custom.js ucitava nasu skriptu)
 	my $mdir = File::Spec->catdir(Slim::Utils::Prefs::dir(), 'material-skin');
-	eval { Plugins::Waveform::MaterialBridge::install($mdir); 1 } or $log->error("Material Skin dodatak nije postavljen: $@");
+	eval { Plugins::Waveform::MaterialBridge::install($mdir); 1 } or $log->error("Material Skin block not installed: $@");
 
 	# prvi korak tek kad se LMS smiri posle starta
 	_timer(30, sub { $WORKER->rescan if $WORKER });
@@ -237,7 +237,7 @@ sub _library {
 			'SELECT id, url, timestamp, filesize, content_type FROM tracks WHERE remote = 0 AND audio = 1 AND id > ? AND content_type IN ('
 			. join(',', ('?') x @types) . ') ORDER BY id LIMIT ?', { Slice => {} }, $after, @types, $limit);
 	};
-	if (!$rows) { $log->warn("biblioteka: $@") if $@; return [] }
+	if (!$rows) { $log->warn("library query: $@") if $@; return [] }
 	return [ map {
 		Plugins::Waveform::Command::item(url => $_->{url}, mtime => $_->{timestamp}, size => $_->{filesize},
 			id => $_->{id}, type => $_->{content_type}) || { id => $_->{id}, skip => 1 }
@@ -369,8 +369,8 @@ sub clear_all {
 	$WORKER->rescan;
 }
 
-# Neuspela pesma. Na nivou ERROR (vidi se i sa podrazumevanim logom), ali ne svaka: prvih FAIL_LOG od
-# starta, pa svaka FAIL_EVERY. Poruke su na engleskom: citaju ih korisnici u logu i na forumu.
+# A failed track. Logged at ERROR (visible with the default log level), but not every one: the first
+# FAIL_LOG after a start, then every FAIL_EVERY-th.
 use constant FAIL_LOG   => 5;
 use constant FAIL_EVERY => 100;
 my $FAILS = 0;

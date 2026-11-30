@@ -14,9 +14,9 @@ package Plugins::Waveform::Worker;
 #   library => sub($pass, $posle_id, $koliko) -> [ $item | { id, skip => 1 }, ... ] po id-u, prazno kad pass nema vise,
 #   timer   => sub($sekundi, $cb) -> $h,  cancel_timer => sub($h),
 #   on_ready => sub($url) (talas upisan), paused => sub -> 1 dok LMS skenira biblioteku, scan => 0|1,
-#   on_fail => sub($item, $greska, $zaredom) (pesma nije uspela), on_halt => sub($zaredom, $greska)
-#              (FAIL_STOP neuspeha zaredom: pozadinsko skeniranje stoji dok neka pesma ne uspe, do sledeceg
-#              skeniranja biblioteke ili dok se skeniranje ne iskljuci i ponovo ukljuci),
+#   on_fail => sub($item, $error, $in_row) (a track failed), on_halt => sub($in_row, $error)
+#              (FAIL_STOP failures in a row: the background scan pauses until a track succeeds, the next
+#              library rescan, or the scan is switched off and on),
 #   jobs => broj istovremenih poslova (1..MAX_JOBS))
 # Posao je gotov kad je napisan $izlaz (talas); dinamicki opseg je u "$izlaz.dr" (DR::read_file), ako
 # je izmeren; ide u bazu uz talas ($w->{dr}).
@@ -35,7 +35,7 @@ use constant GAP     => 0.5;    # s izmedju dva pozadinska posla
 use constant PAUSE   => 30;     # s, ponovna provera dok LMS skenira
 use constant TIMEOUT => 900;    # s, zaglavljen posao (mrezni disk) se prekida
 use constant MAX_JOBS => 16;
-use constant FAIL_STOP => 20;   # neuspeha zaredom posle kojih pozadinsko skeniranje staje
+use constant FAIL_STOP => 20;   # failures in a row after which the background scan pauses
 
 sub new {
 	my ($class, %a) = @_;
@@ -85,8 +85,8 @@ sub set_scan {
 	my ($self, $on) = @_;
 	$self->{scan} = $on ? 1 : 0;
 	$self->{bg} = [] unless $on;
-	# ponovo ukljuceno: prolaz ispocetka (gotove pesme se samo preskacu), jer je red izbacen kad je
-	# iskljuceno a kursor je vec iza njega; i novi pokusaj posle zaustavljanja zbog neuspeha
+	# switched on again: start the pass from the beginning (finished tracks are passed over), because the
+	# queue was dropped when it was switched off and the cursor is already past it; also retries after a halt
 	$self->rescan if $on;
 	return;
 }
@@ -232,7 +232,7 @@ sub _start {
 	return;
 }
 
-# pesma nije uspela: u bazu kao neuspeh, javlja se spolja; posle FAIL_STOP zaredom pozadina staje
+# a track failed: stored as a failure and reported; after FAIL_STOP in a row the background scan pauses
 sub _failed {
 	my ($self, $it, $err) = @_;
 	$err =~ s/\s+\z// if defined $err;
@@ -240,7 +240,7 @@ sub _failed {
 	my $n = ++$self->{fails_row};
 	if ($self->{on_fail}) { eval { $self->{on_fail}->($it, $err, $n); 1 } or warn "Waveform on_fail: $@" }
 	if ($n >= FAIL_STOP && !$self->{halted}) {
-		$self->{halted} = 1;    # red (bg) ostaje: kad se nastavi, ide od iste pesme
+		$self->{halted} = 1;    # the queue (bg) stays: it continues from the same track
 		if ($self->{on_halt}) { eval { $self->{on_halt}->($n, $err); 1 } or warn "Waveform on_halt: $@" }
 	}
 	return;
@@ -273,7 +273,7 @@ sub _on_exit {
 		$self->{store}->put($it->{url}, $it->{mtime}, $it->{size}, $w, $self->_now);
 		$self->{on_ready}->($it->{url}) if $self->{on_ready};
 		$self->{fails_row} = 0;
-		$self->{halted} = 0;    # pesma je uspela: uzrok je otklonjen, skeniranje ide dalje
+		$self->{halted} = 0;    # a track succeeded: the cause is gone, the scan continues
 	}
 	else {
 		$err = 'timed out after ' . TIMEOUT . ' s' if $job->{timed_out};

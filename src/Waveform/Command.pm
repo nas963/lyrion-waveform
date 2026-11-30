@@ -83,7 +83,7 @@ sub build {
 	my @dec;
 	my $type = $it->{type} // type_for_file($it->{file}) // '';
 	if (my $prog = $DECODER{$type}) {
-		my $bin = ($a{decoders} || {})->{$prog} or die "nema programa $prog za $type\n";
+		my $bin = ($a{decoders} || {})->{$prog} or die "no $prog program for $type\n";
 		@dec = $prog eq 'faad' ? ($bin, '-q', '-w', '-f', '1', $it->{file})
 			: $prog eq 'mac' ? ($bin, $it->{file}, '-', '-d')
 			: ($bin, $it->{file}, '-wq', '-o', '-');

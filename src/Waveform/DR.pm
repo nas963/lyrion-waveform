@@ -113,12 +113,12 @@ sub _header {
 		my ($n) = @_;
 		my $b;
 		my $got = read $in, $b, $n;
-		die "WAV: kratko zaglavlje\n" unless $got && $got == $n;
-		print {$out} $b or die "izlaz: $!\n";
+		die "WAV: short header\n" unless $got && $got == $n;
+		print {$out} $b or die "output: $!\n";
 		return $b;
 	};
 	my $riff = $get->(12);
-	die "WAV: nije RIFF/WAVE\n" unless substr($riff, 0, 4) eq 'RIFF' && substr($riff, 8, 4) eq 'WAVE';
+	die "WAV: not RIFF/WAVE\n" unless substr($riff, 0, 4) eq 'RIFF' && substr($riff, 8, 4) eq 'WAVE';
 	my %f;
 	while (1) {
 		my ($id, $size) = unpack 'a4 V', $get->(8);
@@ -133,15 +133,15 @@ sub filter {
 	binmode $in;
 	binmode $out;
 	my $f = _header($in, $out);
-	die "DR: ocekuje se stereo 16-bit (ima $f->{channels} kanala, $f->{bits} bita)\n"
+	die "DR: expected stereo 16-bit (got $f->{channels} channels, $f->{bits} bits)\n"
 		unless ($f->{channels} // 0) == 2 && ($f->{bits} // 0) == 16;
 	my $m = __PACKAGE__->new(rate => $f->{rate});
 	my $carry = '';
 	while (1) {
 		my $n = read $in, my $chunk, 65536;
-		die "ulaz: $!\n" unless defined $n;
+		die "input: $!\n" unless defined $n;
 		last unless $n;
-		print {$out} $chunk or die "izlaz: $!\n";
+		print {$out} $chunk or die "output: $!\n";
 		$carry .= $chunk;
 		my $take = length($carry) - length($carry) % 4;
 		$m->add(substr($carry, 0, $take, '')) if $take;
@@ -178,9 +178,9 @@ sub read_file {
 # nego sto se izlaz zatvori, pa je gotov kad sledeci program u nizu vidi kraj.
 sub main {
 	my ($file) = @ARGV;
-	die "upotreba: DR::main -- <izlaz.dr>\n" unless defined $file;
+	die "usage: DR::main -- <output.dr>\n" unless defined $file;
 	filter(\*STDIN, \*STDOUT, $file);
-	close STDOUT or die "izlaz: $!\n";
+	close STDOUT or die "output: $!\n";
 	exit 0;
 }
 

@@ -94,8 +94,8 @@ sub read_file {
 # Pomocni proces: argument <izlaz.json>, PCM na stdin-u.
 sub main {
 	my ($out) = @ARGV;
-	die "upotreba: Wave::main -- <izlaz.json>\n" unless defined $out;
-	my $w = compute(\*STDIN) or die "nema zvuka\n";
+	die "usage: Wave::main -- <output.json>\n" unless defined $out;
+	my $w = compute(\*STDIN) or die "no audio\n";
 	write_file($out, $w);
 	exit 0;
 }
