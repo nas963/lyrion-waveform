@@ -2,6 +2,10 @@
 
 Computes the waveform and the dynamic range (DR) of every track in the local library, the way Roon does, so a screen can show them as soon as a track starts.
 
+![Material Skin Now Playing: the waveform replaces the progress bar, DR6 at the end of the format line](docs/material-needles.jpg)
+
+*Material Skin with Waveform: the waveform in place of the progress bar, the DR value at the end of the format line. The meters come from the [VU Meter](https://github.com/nas963/lyrion-vumeter) plugin. Album: Nine Inch Nails – Ghosts I–IV ([CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/us/)).*
+
 - **Background scan.** The plugin goes through the whole library at low priority (`nice`, `ionice`). PCM files go first and DSD goes last, because DSD is much slower to decode. On a large library the first pass can take days. After that, only new and changed tracks are computed, after each library scan of LMS.
 - **Tracks at the same time.** The settings choose how many tracks are computed at the same time, one per processor core (automatic: half of the cores). More is faster, as long as the disk keeps up.
 - **Dynamic range.** The same decoding pass measures the DR value with the algorithm of the DR Meter (Pleasurize Music Foundation), as Roon shows it: each channel is cut into 3-second blocks, and DR is the difference in dB between the second highest block peak and the RMS of the loudest 20% of blocks, averaged over the channels. The album DR is the rounded average of the rounded track values, once every track of the album is measured. DSD is measured after conversion to 88.2 kHz PCM with a 24 kHz low-pass. With `python3-numpy` installed the measurement is done in numpy (about 25% more time than a waveform alone); without it, in Perl (about twice the time). Waveforms from version 0.5 stay in place and get their DR in the next pass.
@@ -10,6 +14,8 @@ Computes the waveform and the dynamic range (DR) of every track in the local lib
 - **Formats.** Decoding uses the `sox` that ships with LMS. ALAC/AAC, APE and WavPack are first decoded with the `faad`, `mac` and `wvunpack` that also ship with LMS. Supported formats are FLAC, ALAC, APE, WavPack, WAV, AIFF, MP3, AAC, Ogg, Opus, DSF and DFF, including tracks from cue sheets. DSD WavPack is not supported. Streamed tracks (Qobuz, TIDAL...) get a waveform from the [VU Meter](https://github.com/nas963/lyrion-vumeter) plugin, which records it while the track plays from start to end.
 
 Settings (Settings > Plugins > Waveform) let you turn the scan on or off, choose how many tracks are computed at the same time, show how many tracks have a waveform and a DR value, and delete all waveforms so they are computed again.
+
+<img src="docs/waveform-settings.png" alt="Waveform settings page" width="550">
 
 ## Using it
 
