@@ -16,7 +16,9 @@
 	[% END %]
 
 	[% WRAPPER setting title="PLUGIN_WAVEFORM_STATUS" desc="PLUGIN_WAVEFORM_STATUS_DESC" %]
-		[% IF !waveStatus.sox %]
+		[% IF waveStatus.windows %]
+		<div>[% "PLUGIN_WAVEFORM_WINDOWS" | string %]</div>
+		[% ELSIF !waveStatus.sox %]
 		<div>[% "PLUGIN_WAVEFORM_NO_SOX" | string %]</div>
 		[% ELSE %]
 		<div>[% "PLUGIN_WAVEFORM_DONE" | string %]: [% waveStatus.done %] / [% waveStatus.total %] ([% waveStatus.percent %]%)[% IF waveStatus.failed %], [% "PLUGIN_WAVEFORM_FAILED" | string %]: [% waveStatus.failed %][% END %]</div>

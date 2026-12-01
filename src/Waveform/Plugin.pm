@@ -101,7 +101,13 @@ sub initPlugin {
 	push @nice, 'ionice', '-c3' if Slim::Utils::Misc::findbin('ionice') || -x '/usr/bin/ionice';
 	my $perl = defined $^X && -x $^X ? $^X : '/usr/bin/perl';
 
-	$WORKER = Plugins::Waveform::Worker->new(
+	# Windows: fork there is a thread inside the server process, and there is no /bin/sh, so nothing is computed
+	if (_windows()) {
+		$log->error('Waveform does not compute waveforms on Windows: it runs sox in separate processes (fork and /bin/sh), '
+			. 'which Windows does not have. The plugin stays idle.');
+	}
+
+	$WORKER = _windows() ? undef : Plugins::Waveform::Worker->new(
 		store   => $STORE,
 		tmpdir  => $TMP,
 		scan    => $prefs->get('scan') && $SOX ? 1 : 0,
@@ -358,8 +364,10 @@ sub _cli_status {
 sub status {
 	my $c = $STORE ? $STORE->counts : { ok => 0, failed => 0 };
 	return { %{ $WORKER ? $WORKER->status : {} }, done => $c->{ok}, failed => $c->{failed}, dr => $c->{dr}, dr_done => $c->{drv},
-		total => library_total(), sox => $SOX ? 1 : 0, cores => cores(), numpy => $PYTHON ? 1 : 0 };
+		total => library_total(), sox => $SOX ? 1 : 0, windows => _windows() ? 1 : 0, cores => cores(), numpy => $PYTHON ? 1 : 0 };
 }
+
+sub _windows { $^O eq 'MSWin32' }
 
 sub set_scan { $WORKER->set_scan($_[0] && $SOX) if $WORKER }
 

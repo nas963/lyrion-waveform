@@ -15,6 +15,8 @@ use constant POLL => 0.25;
 # spawn(cmd => $sh, on_exit => sub($status), timer => sub($s, $cb), errfile => $path) -> $runner
 sub spawn {
 	my ($class, %a) = @_;
+	die "not supported on Windows (fork there is a thread inside the server)
+" if $^O eq 'MSWin32';
 	STDOUT->flush;
 	STDERR->flush;
 	my $pid = fork();

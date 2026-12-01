@@ -78,6 +78,10 @@ PLUGIN_WAVEFORM_IDLE
 	EN	Waiting (the library scan of the server runs, or the next step is about to start).
 	SR	Čeka (server skenira biblioteku, ili sledeći korak upravo kreće).
 
+PLUGIN_WAVEFORM_WINDOWS
+	EN	Waveform does not run on Windows yet, so no waveforms are computed. It works on Linux, piCorePlayer included.
+	SR	Waveform još ne radi na Windowsu, pa se talasi ne računaju. Radi na Linuxu, i na piCorePlayer-u.
+
 PLUGIN_WAVEFORM_NO_SOX
 	EN	The sox program that comes with the server was not found, so no waveforms are computed.
 	SR	Program sox koji dolazi uz server nije pronađen, pa se talasi ne računaju.

@@ -44,6 +44,8 @@ When a track cannot be read, the reason (the error from sox or the decoder) goes
 
 ## Install
 
+Waveform runs on Linux, piCorePlayer included. It does not run on Windows yet: it computes each track in a separate process (fork and `/bin/sh`), which Windows does not have, so there it stays idle and says so in its settings page and in the server log.
+
 In LMS, go to Settings > Plugins and add this repository URL at the bottom of the page:
 
 ```
