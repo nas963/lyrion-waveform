@@ -76,7 +76,7 @@ def main():
         '    <title lang="EN">Waveform</title>',
         '  </details>',
         '  <plugins>',
-        f'    <plugin name="{NAME}" version="{version}" minTarget="8.0" maxTarget="*">',
+        f'    <plugin name="{NAME}" version="{version}" target="unix|mac" minTarget="8.0" maxTarget="*">',
     ]
     lines += [f'      <title lang="{l}">{escape(t)}</title>' for l, t in title.items()]
     lines += [f'      <desc lang="{l}">{escape(t)}</desc>' for l, t in desc.items()]

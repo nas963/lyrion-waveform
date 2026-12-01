@@ -4,7 +4,7 @@
     <title lang="EN">Waveform</title>
   </details>
   <plugins>
-    <plugin name="Waveform" version="0.6.4" minTarget="8.0" maxTarget="*">
+    <plugin name="Waveform" version="0.6.4" target="unix|mac" minTarget="8.0" maxTarget="*">
       <title lang="EN">Waveform</title>
       <title lang="SR">Talasni oblik</title>
       <desc lang="EN">Computes the waveform and the dynamic range (DR) of every track in the local library in the background (like Roon), so players and screens can show them as soon as a track starts.</desc>
