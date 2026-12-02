@@ -371,6 +371,17 @@ sub _windows { $^O eq 'MSWin32' }
 
 sub set_scan { $WORKER->set_scan($_[0] && $SOX) if $WORKER }
 
+# failures([$limit]) -> [ { url, error, updated } ]: failed tracks for the settings page
+sub failures { return $STORE ? $STORE->failures(@_) : [] }
+
+# retry_failed(): forget the failures, so the scan tries those tracks again
+sub retry_failed {
+	return unless $STORE && $WORKER;
+	my $n = $STORE->retry_failed;
+	$log->warn("retrying $n failed tracks");
+	$WORKER->rescan;
+}
+
 sub clear_all {
 	return unless $STORE && $WORKER;
 	$STORE->clear;

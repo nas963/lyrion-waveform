@@ -34,6 +34,24 @@
 		[% END %]
 	[% END %]
 
+	[% IF waveStatus.failures.size %]
+	[% WRAPPER setting title="PLUGIN_WAVEFORM_FAILED_LIST" desc="PLUGIN_WAVEFORM_FAILED_LIST_DESC" %]
+		<details>
+			<summary>[% waveStatus.failed %] [% "PLUGIN_WAVEFORM_FAILED_TRACKS" | string %][% IF waveStatus.failed > waveStatus.failures.size %] ([% "PLUGIN_WAVEFORM_FAILED_NEWEST" | string %] [% waveStatus.failures.size %])[% END %]</summary>
+			[% FOREACH f = waveStatus.failures %]
+			<div style="margin: 6px 0 0 1em;">
+				<div>[% f.path | html %]</div>
+				<div style="opacity: 0.7; white-space: pre-wrap; word-break: break-word;">[% IF f.error %][% f.error | html %][% ELSE %][% "PLUGIN_WAVEFORM_FAILED_NO_REASON" | string %][% END %]</div>
+			</div>
+			[% END %]
+		</details>
+		<div style="margin-top: 8px;">
+			<input type="checkbox" name="retryFailed" id="retryFailed" value="1">
+			<label for="retryFailed">[% "PLUGIN_WAVEFORM_RETRY_ON" | string %]</label>
+		</div>
+	[% END %]
+	[% END %]
+
 	[% WRAPPER setting title="PLUGIN_WAVEFORM_CLEAR" desc="PLUGIN_WAVEFORM_CLEAR_DESC" %]
 		<input type="checkbox" name="clearAll" id="clearAll" value="1">
 		<label for="clearAll">[% "PLUGIN_WAVEFORM_CLEAR_ON" | string %]</label>

@@ -122,10 +122,14 @@
         css.textContent =
             // talas 40 px: raste navise (red sa formatom fajla se podize za isto toliko, razmak od 5 px do
             // talasa ostaje), donja ivica i dugmici ispod ostaju gde su bili; vreme levo i desno u sredini talasa
-            ".pbar.wf-on, .msk-is-non-touch .pbar.wf-on:hover { height: 40px !important; margin-top: 5px !important; margin-bottom: 0 !important;" +
-            " transform: translateY(-20px); background: transparent !important; border-radius: 0; }" +
-            "body.wf-np .np-tech { transform: translateY(-20px); }" +
-            "body.wf-np .np-pos, body.wf-np .np-duration { transform: translateY(-3px); }" +
+            // --wf-lift (0..20 px, set in tick): how far the wave and the format line go up. On a short phone
+            // screen there is less room under the track details (rating stars), then the wave is lower; the
+            // space it takes in the layout stays 40 px, so nothing else moves
+            ".pbar.wf-on, .msk-is-non-touch .pbar.wf-on:hover { height: calc(20px + var(--wf-lift, 20px)) !important; margin-top: 5px !important;" +
+            " margin-bottom: calc(20px - var(--wf-lift, 20px)) !important;" +
+            " transform: translateY(calc(-1 * var(--wf-lift, 20px))); background: transparent !important; border-radius: 0; }" +
+            "body.wf-np .np-tech { transform: translateY(calc(-1 * var(--wf-lift, 20px))); }" +
+            "body.wf-np .np-pos, body.wf-np .np-duration { transform: translateY(calc((20px - var(--wf-lift, 20px)) / 2 - 3px)); }" +
             ".pbar.wf-on .value, .pbar.wf-on .buffer { opacity: 0 !important; }" +
             ".pbar .wf-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; display: none; }" +
             ".pbar.wf-on .wf-canvas { display: block; }" +
@@ -220,6 +224,24 @@
         }
     }
 
+    // room between the track details (last line: rating stars or album) and the format line, portrait only
+    var lift = 20;
+    function setLift() {
+        var l = 20;
+        var tech = document.querySelector(".np-controls .np-tech");
+        var info = document.querySelector(".np-portrait-track-info");
+        var last = info && info.querySelector("#np-track-info") && info.querySelector("#np-track-info").lastElementChild;
+        if (tech && last && info.getBoundingClientRect().height > 0) {    // (offsetParent is null in a fixed container)
+            var bottom = Math.min(last.getBoundingClientRect().bottom, info.getBoundingClientRect().bottom);
+            var room = tech.getBoundingClientRect().top + lift - bottom - 4;
+            l = Math.max(0, Math.min(20, Math.floor(room)));
+        }
+        if (l != lift) {
+            lift = l;
+            document.body.style.setProperty("--wf-lift", l + "px");
+        }
+    }
+
     function tick() {
         try {
             if (!np || np._isDestroyed) {
@@ -247,6 +269,9 @@
             showDr(w);
             if (document.body.classList.contains("wf-np") != any) {
                 document.body.classList.toggle("wf-np", any);
+            }
+            if (any) {
+                setLift();
             }
         } catch (e) {
             console.warn("Waveform:", e);

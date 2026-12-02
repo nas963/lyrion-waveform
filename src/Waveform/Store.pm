@@ -33,6 +33,7 @@ sub new {
 	$dbh->do('ALTER TABLE waves ADD COLUMN dr REAL') unless $col{dr};
 	$dbh->do('ALTER TABLE waves ADD COLUMN dr_peak REAL') unless $col{dr_peak};
 	$dbh->do('ALTER TABLE waves ADD COLUMN drv INTEGER NOT NULL DEFAULT 0') unless $col{drv};
+	$dbh->do('ALTER TABLE waves ADD COLUMN error TEXT') unless $col{error};    # 0.6.5: why a track failed
 	my ($v) = $dbh->selectrow_array('PRAGMA user_version');
 	if (($v // 0) < VERSION) {
 		$dbh->do('DELETE FROM waves');
@@ -102,12 +103,24 @@ sub put {
 	return 1;
 }
 
+# fail($url, $mtime, $size[, $now][, $error]): a failed attempt, with the error text (sox or decoder stderr)
 sub fail {
-	my ($s, $url, $mtime, $size, $now) = @_;
-	$s->{dbh}->do('INSERT OR REPLACE INTO waves (url, mtime, size, ok, updated) VALUES (?, ?, ?, 0, ?)',
-		undef, $url, _n($mtime), _n($size), $now // time);
+	my ($s, $url, $mtime, $size, $now, $error) = @_;
+	$error = substr($error, 0, 500) if defined $error;
+	$s->{dbh}->do('INSERT OR REPLACE INTO waves (url, mtime, size, ok, updated, error) VALUES (?, ?, ?, 0, ?, ?)',
+		undef, $url, _n($mtime), _n($size), $now // time, $error);
 	return 1;
 }
+
+# failures([$limit]) -> [ { url, error, updated } ], newest first (settings page)
+sub failures {
+	my ($s, $limit) = @_;
+	return $s->{dbh}->selectall_arrayref('SELECT url, error, updated FROM waves WHERE ok = 0 ORDER BY updated DESC, url LIMIT ?',
+		{ Slice => {} }, $limit // 100);
+}
+
+# retry_failed() -> number of failures forgotten, so the scan tries those tracks again
+sub retry_failed { return $_[0]{dbh}->do('DELETE FROM waves WHERE ok = 0') + 0 }
 
 # parse_wave("1,2,3", "1,2,3") -> { points, peak, rms } ili undef: isti broj tacaka (50..2000),
 # celi brojevi 0..1000

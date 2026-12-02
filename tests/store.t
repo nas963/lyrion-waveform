@@ -23,6 +23,20 @@ ok $s->fresh('file:///m/x.dsf', 1, 2, 1000 + 3600), 'neuspeh se ne ponavlja odma
 ok !$s->fresh('file:///m/x.dsf', 1, 2, 1000 + 8 * 86400), 'posle 7 dana ponovo';
 is_deeply $s->counts, { ok => 1, failed => 1, dr => 0, drv => 1 }, 'brojevi';
 
+# failure reasons for the settings page
+$s->fail('file:///m/y.wv', 1, 2, 2000, "wvunpack: not compatible\n" . ('x' x 600));
+my $f = $s->failures;
+is scalar @$f, 2, 'failures: both';
+is $f->[0]{url}, 'file:///m/y.wv', 'failures: newest first';
+like $f->[0]{error}, qr/\Awvunpack: not compatible/, 'failures: reason';
+is length $f->[0]{error}, 500, 'failures: reason cut at 500 characters';
+is $f->[1]{error}, undef, 'failures: older entry without a reason';
+is scalar @{ $s->failures(1) }, 1, 'failures: limit';
+is $s->retry_failed, 2, 'retry_failed: count';
+is_deeply $s->failures, [], 'retry_failed: none left';
+ok !$s->fresh('file:///m/x.dsf', 1, 2, 2000), 'retry_failed: track is tried again';
+$s->fail('file:///m/x.dsf', 1, 2, 1000);
+
 # dinamicki opseg uz talas
 my $d1 = 'file:///m/dr.flac';
 $s->put($d1, 1, 2, { peak => [1], rms => [1], dr => { dr => 11.46, peak => -0.3 } });

@@ -40,7 +40,7 @@ JSON-RPC:
 
 `get` on a track without a waveform puts it at the front of the queue. When a waveform is stored, the plugin sends the notification `waveform ready <url>`.
 
-When a track cannot be read, the reason (the error from sox or the decoder) goes to the server log at the ERROR level: the first 5 failures after a start, then every 100th. If 20 tracks in a row fail, the background scan pauses (the settings page and `halted` in the status say so). It continues when a track succeeds, after the next library rescan, or when the scan is switched off and on in the settings.
+When a track cannot be read, the reason (the error from sox or the decoder) is stored and shown on the settings page under **Failed tracks** (the newest 100), where a tick box tries them all again. A failed track is otherwise tried again after a week, or when its file changes. The reason also goes to the server log at the ERROR level: the first 5 failures after a start, then every 100th. If 20 tracks in a row fail, the background scan pauses (the settings page and `halted` in the status say so). It continues when a track succeeds, after the next library rescan, or when the scan is switched off and on in the settings.
 
 ## Install
 

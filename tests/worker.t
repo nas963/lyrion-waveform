@@ -12,7 +12,7 @@ use Plugins::Waveform::Wave;
 	sub new { bless { w => {}, f => {} }, shift }
 	sub fresh { my ($s, $u, $m, $z) = @_; my $r = $s->{w}{$u} || $s->{f}{$u} or return 0; $r->[0] == $m && $r->[1] == $z }
 	sub put { my ($s, $u, $m, $z, $w) = @_; delete $s->{f}{$u}; $s->{w}{$u} = [ $m, $z, $w ]; 1 }
-	sub fail { my ($s, $u, $m, $z) = @_; $s->{f}{$u} = [ $m, $z ]; 1 }
+	sub fail { my ($s, $u, $m, $z, $t, $e) = @_; $s->{f}{$u} = [ $m, $z ]; $s->{err}{$u} = $e; 1 }
 }
 { package FakeProc; sub kill { $_[0]{killed}++ } }
 
@@ -198,6 +198,7 @@ is $w->want({ url => 'x' }), 0, 'neispravan zahtev';
 	ok $w3->status->{halted}, 'status: halted';
 	is scalar @sp3, $stop, 'posle zaustavljanja nema novih pozadinskih poslova';
 	ok $st3->{f}{'file:///m/201.flac'}, 'neuspeh upisan u bazu';
+	is $st3->{err}{'file:///m/201.flac'}, "sox FAIL formats: can't open input file", 'failure reason stored';
 	# pesma koja svira se i dalje racuna; kad uspe, pozadina ide dalje
 	is $w3->want(it(299)), 2, 'want dok je zaustavljeno';
 	run_timers_once();

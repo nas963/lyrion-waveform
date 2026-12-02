@@ -16,6 +16,18 @@ sub name { return Slim::Web::HTTP::CSRF->protectName('PLUGIN_WAVEFORM') }
 
 sub page { return Slim::Web::HTTP::CSRF->protectURI('plugins/Waveform/settings/basic.html') }
 
+use constant FAIL_LIST => 100;    # failed tracks shown on the settings page
+
+# file:///a/b%20c.flac#10-20 -> /a/b c.flac (part 10-20 s)
+sub _path {
+	my ($u) = @_;
+	my $part = $u =~ s/#([\d.]+)-([\d.]*)\z// ? sprintf(' (%s-%s s)', $1, $2) : '';
+	(my $p = $u) =~ s{^file://}{};
+	$p =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
+	utf8::decode($p);
+	return $p . $part;
+}
+
 sub prefs { return ($prefs, 'scan', 'jobs') }
 
 sub handler {
@@ -27,6 +39,7 @@ sub handler {
 		$params->{pref_jobs} = $j =~ /^\d+\z/ && $j <= 16 ? $j + 0 : 0;
 		Plugins::Waveform::Plugin::set_scan($params->{pref_scan});
 		Plugins::Waveform::Plugin::clear_all() if $params->{clearAll};
+		Plugins::Waveform::Plugin::retry_failed() if $params->{retryFailed} && !$params->{clearAll};
 	}
 
 	# posle cuvanja (SUPER::handler upisuje prefs) vazi novi broj poslova
@@ -38,15 +51,11 @@ sub handler {
 sub beforeRender {
 	my ($class, $params) = @_;
 	my $st = Plugins::Waveform::Plugin::status();
-	my @paths;
-	for my $u (@{ $st->{running_all} || [] }) {
-		next unless $u =~ m{^file://};
-		(my $p = $u) =~ s{^file://}{};
-		$p =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
-		utf8::decode($p);
-		push @paths, $p;
+	$st->{running_paths} = [ map { _path($_) } grep { m{^file://} } @{ $st->{running_all} || [] } ];
+	if ($st->{failed}) {
+		$st->{failures} = [ map { +{ path => _path($_->{url}), error => $_->{error} } }
+			@{ Plugins::Waveform::Plugin::failures(FAIL_LIST) } ];
 	}
-	$st->{running_paths} = \@paths;
 	$st->{percent} = $st->{total} ? sprintf('%.1f', 100 * ($st->{done} + $st->{failed}) / $st->{total}) : 0;
 	$st->{dr_percent} = $st->{total} ? sprintf('%.1f', 100 * ($st->{dr_done} + $st->{failed}) / $st->{total}) : 0;
 	my $cores = $st->{cores} || 1;

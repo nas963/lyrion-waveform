@@ -236,7 +236,7 @@ sub _start {
 sub _failed {
 	my ($self, $it, $err) = @_;
 	$err =~ s/\s+\z// if defined $err;
-	$self->{store}->fail($it->{url}, $it->{mtime}, $it->{size}, $self->_now);
+	$self->{store}->fail($it->{url}, $it->{mtime}, $it->{size}, $self->_now, $err);
 	my $n = ++$self->{fails_row};
 	if ($self->{on_fail}) { eval { $self->{on_fail}->($it, $err, $n); 1 } or warn "Waveform on_fail: $@" }
 	if ($n >= FAIL_STOP && !$self->{halted}) {

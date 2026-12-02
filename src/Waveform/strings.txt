@@ -86,6 +86,30 @@ PLUGIN_WAVEFORM_NO_SOX
 	EN	The sox program that comes with the server was not found, so no waveforms are computed.
 	SR	Program sox koji dolazi uz server nije pronađen, pa se talasi ne računaju.
 
+PLUGIN_WAVEFORM_FAILED_LIST
+	EN	Failed tracks
+	SR	Neuspele pesme
+
+PLUGIN_WAVEFORM_FAILED_LIST_DESC
+	EN	Tracks whose waveform could not be computed, with the error from sox or the decoder. A failed track is tried again after a week, or when its file changes. To try them all now, tick the box and save.
+	SR	Pesme čiji talas nije mogao da se izračuna, sa greškom koju je dao sox ili dekoder. Neuspela pesma se ponovo pokušava posle nedelju dana, ili kad se njen fajl promeni. Da se sve pokušaju odmah, označite polje i sačuvajte.
+
+PLUGIN_WAVEFORM_FAILED_TRACKS
+	EN	failed tracks
+	SR	neuspelih pesama
+
+PLUGIN_WAVEFORM_FAILED_NEWEST
+	EN	the newest
+	SR	najnovijih
+
+PLUGIN_WAVEFORM_FAILED_NO_REASON
+	EN	no reason stored (failed before version 0.6.5)
+	SR	razlog nije zapamćen (neuspeh pre verzije 0.6.5)
+
+PLUGIN_WAVEFORM_RETRY_ON
+	EN	Try the failed tracks again
+	SR	Ponovo pokušaj neuspele pesme
+
 PLUGIN_WAVEFORM_CLEAR
 	EN	Start over
 	SR	Ispočetka
