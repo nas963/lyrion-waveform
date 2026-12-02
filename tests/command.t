@@ -41,7 +41,8 @@ like $C->can('build')->(%b, item => { file => '/m/a.flac', type => 'flc' }, pyth
 	qr{ \| '/usr/bin/python3' '-I' '/p/Plugins/Waveform/dr.py' '/o.json.dr' \| }, 'DR: python with numpy';
 ok !eval { $C->can('build')->(%b, decoders => {}, item => { file => '/m/a.ape', type => 'ape' }); 1 }, 'no program: error';
 like $C->can('build')->(%b, item => { file => '/m/a.mp3', type => 'mp3' }), qr{^'/b/sox' '-V1' '-D' '-t' 'mp3' '/m/a.mp3' }, 'MP3: type named (MP3 in a WAV wrapper)';
-unlike $C->can('build')->(%b, item => { file => '/m/a.flac', type => 'flc' }), qr{'-t' 'mp3'}, 'FLAC: no type named';
+like $C->can('build')->(%b, item => { file => '/m/06-THE~1.FLA', type => 'flc' }), qr{^'/b/sox' '-V1' '-D' '-t' 'flac' '/m/06-THE~1.FLA' }, 'FLAC: type named (8.3 name .FLA)';
+unlike $C->can('build')->(%b, item => { file => '/m/a.wav', type => 'wav' }), qr{'-D' '-t'}, 'WAV: no type named';
 
 # 32-bit FLAC: the system flac (1.4+) decodes, LMS's sox would lose sync
 like $C->can('build')->(%b, decoders => { %dec, flac => '/usr/bin/flac' }, item => { file => '/m/32.flac', type => 'flc', bits => 32, start => 5 }),
@@ -76,7 +77,7 @@ ok !exists $C->can('item')->(url => 'file:///m/a.flac', type => 'flc')->{bits}, 
 
 my $cmd = $C->can('build')->(item => { file => "/m/it's.flac", start => 12.5, end => 200 }, out => '/t/o.json',
 	sox => '/b/sox', perl => '/usr/bin/perl', root => '/p', nice => [ 'nice', '-n', '15' ]);
-is $cmd, q{'nice' '-n' '15' '/b/sox' '-V1' '-D' '/m/it'\''s.flac' '-t' 'wav' '-e' 'signed' '-b' '16' '-c' '2' '-' 'trim' '12.5' '=200'}
+is $cmd, q{'nice' '-n' '15' '/b/sox' '-V1' '-D' '-t' 'flac' '/m/it'\''s.flac' '-t' 'wav' '-e' 'signed' '-b' '16' '-c' '2' '-' 'trim' '12.5' '=200'}
 	. q{ | 'nice' '-n' '15' '/usr/bin/perl' '-I' '/p' '-MPlugins::Waveform::DR' '-e' 'Plugins::Waveform::DR::main()' '--' '/t/o.json.dr'}
 	. q{ | 'nice' '-n' '15' '/b/sox' '-V1' '--ignore-length' '-t' 'wav' '-' '-t' 'raw' '-e' 'signed' '-b' '16' '-c' '1' '-' 'lowpass' '10000' 'rate' '-q' '11025'}
 	. q{ | 'nice' '-n' '15' '/usr/bin/perl' '-I' '/p' '-MPlugins::Waveform::Wave' '-e' 'Plugins::Waveform::Wave::main()' '--' '/t/o.json'}, 'command';

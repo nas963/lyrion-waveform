@@ -25,6 +25,8 @@ our %TYPES = (flc => 0, mp3 => 0, wav => 0, aif => 0, ogg => 0, ops => 0, dsf =>
 	alc => 0, mp4 => 0, aac => 0, ape => 0, wvp => 0);
 # types sox does not read: the program (from LMS Bin) that decodes them to WAV on stdout
 our %DECODER = (alc => 'faad', mp4 => 'faad', aac => 'faad', ape => 'mac', wvp => 'wvunpack');
+# types sox is told explicitly (-t) instead of guessing from the file
+my %SOX_TYPE = (flc => 'flac', mp3 => 'mp3');
 my %EXT = (flac => 'flc', flc => 'flc', mp3 => 'mp3', wav => 'wav', aif => 'aif', aiff => 'aif',
 	ogg => 'ogg', opus => 'ops', dsf => 'dsf', dff => 'dff', m4a => 'mp4', mp4 => 'mp4', aac => 'aac',
 	ape => 'ape', wv => 'wvp');
@@ -108,9 +110,10 @@ sub build {
 	}
 	# 1. decoding: stereo 16-bit WAV at the native rate (no dither), mono is doubled.
 	#    DSD: to PCM 88.2 kHz, the DSD ultrasonic noise above 24 kHz is cut off (it would raise the peaks).
-	#    MP3 is named with -t: some .mp3 files are MP3 inside a WAV (RIFF) wrapper, which sox would open
-	#    as WAV and refuse ("WAV file encoding `MP3' is not supported").
-	my @sox = ($a{sox}, '-V1', '-D', (@dec ? ('--ignore-length', '-t', 'wav', '-') : (($type eq 'mp3' ? ('-t', 'mp3') : ()), $it->{file})),
+	#    FLAC and MP3 are named with -t, because sox goes by the extension and the header: some .mp3 files
+	#    are MP3 inside a WAV (RIFF) wrapper ("WAV file encoding `MP3' is not supported"), and a FLAC with a
+	#    short 8.3 name such as 06-THE~1.FLA has an extension sox does not know.
+	my @sox = ($a{sox}, '-V1', '-D', (@dec ? ('--ignore-length', '-t', 'wav', '-') : (($SOX_TYPE{$type} ? ('-t', $SOX_TYPE{$type}) : ()), $it->{file})),
 		'-t', 'wav', '-e', 'signed', '-b', '16', '-c', '2', '-');
 	push @sox, 'trim', _num($it->{start}), (defined $it->{end} ? '=' . _num($it->{end}) : ()) if defined $it->{start};
 	push @sox, 'rate', '-m', DSD_RATE, 'sinc', '-24k' if ($TYPES{$type} // 0) == 1;
