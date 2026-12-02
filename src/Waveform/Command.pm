@@ -8,6 +8,8 @@ package Plugins::Waveform::Command;
 #     | perl ... Wave::main -- <izlaz>
 # svaki deo sa nice/ionice. Formate koje sox ne cita (ALAC/AAC, APE, WavPack) prvo dekoduje LMS-ov
 # program u WAV (kao u convert.conf): faad|mac|wvunpack ... | sox --ignore-length -t wav - ...
+# 32-bit FLAC: LMS's sox (libFLAC older than 1.4) loses sync on it, so it is decoded by the system flac
+# (1.4 or newer, found by the plugin): flac -d -c -s ... | sox --ignore-length -t wav - ...
 # Cist Perl, bez Slim zavisnosti.
 
 use strict;
@@ -55,14 +57,14 @@ sub parse_url {
 	return $it;
 }
 
-# item(url => ..., mtime => ..., size => ...[, id => ..., type => ...]) -> $item ili undef
+# item(url => ..., mtime => ..., size => ...[, id => ..., type => ..., bits => sample size]) -> $item ili undef
 sub item {
 	my (%a) = @_;
 	my $it = parse_url($a{url}) or return undef;
 	my $type = $a{type} // type_for_file($it->{file});
 	return undef unless defined $type && exists $TYPES{$type};
 	return { %$it, url => $a{url}, mtime => $a{mtime} // 0, size => $a{size} // 0, type => $type,
-		(defined $a{id} ? (id => $a{id}) : ()) };
+		(defined $a{id} ? (id => $a{id}) : ()), ($a{bits} ? (bits => $a{bits} + 0) : ()) };
 }
 
 sub shell_quote {
@@ -75,14 +77,19 @@ sub shell_quote {
 sub _num { my $v = sprintf '%.3f', shift; $v =~ s/\.?0+\z//; return $v }
 
 # build(item => $item, out => $json, sox => $sox, perl => $perl, root => $plugins_root, nice => [...],
-#       decoders => { faad => putanja, mac => ..., wvunpack => ... }[, python => python3 sa numpy-jem])
+#       decoders => { faad => putanja, mac => ..., wvunpack => ..., flac => system flac 1.4+ }[, python => python3 sa numpy-jem])
 sub build {
 	my (%a) = @_;
 	my $it = $a{item};
 	my @nice = @{ $a{nice} || [] };
 	my @dec;
 	my $type = $it->{type} // type_for_file($it->{file}) // '';
-	if (my $prog = $DECODER{$type}) {
+	if ($type eq 'flc' && ($it->{bits} // 0) > 24) {
+		my $bin = ($a{decoders} || {})->{flac} or die "32-bit FLAC needs the flac program 1.4 or newer, which was not found
+";
+		@dec = ($bin, '-d', '-c', '-s', '--', $it->{file});
+	}
+	elsif (my $prog = $DECODER{$type}) {
 		my $bin = ($a{decoders} || {})->{$prog} or die "no $prog program for $type\n";
 		@dec = $prog eq 'faad' ? ($bin, '-q', '-w', '-f', '1', $it->{file})
 			: $prog eq 'mac' ? ($bin, $it->{file}, '-', '-d')

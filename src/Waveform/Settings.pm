@@ -28,6 +28,14 @@ sub _path {
 	return $p . $part;
 }
 
+# error text from sox or a decoder: UTF-8 bytes (file names), shown as text
+sub _text {
+	my ($t) = @_;
+	return $t unless defined $t && !utf8::is_utf8($t);
+	my $c = $t;
+	return utf8::decode($c) ? $c : $t;
+}
+
 sub prefs { return ($prefs, 'scan', 'jobs') }
 
 sub handler {
@@ -53,7 +61,7 @@ sub beforeRender {
 	my $st = Plugins::Waveform::Plugin::status();
 	$st->{running_paths} = [ map { _path($_) } grep { m{^file://} } @{ $st->{running_all} || [] } ];
 	if ($st->{failed}) {
-		$st->{failures} = [ map { +{ path => _path($_->{url}), error => $_->{error} } }
+		$st->{failures} = [ map { +{ path => _path($_->{url}), error => _text($_->{error}) } }
 			@{ Plugins::Waveform::Plugin::failures(FAIL_LIST) } ];
 	}
 	$st->{percent} = $st->{total} ? sprintf('%.1f', 100 * ($st->{done} + $st->{failed}) / $st->{total}) : 0;

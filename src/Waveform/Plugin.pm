@@ -94,6 +94,9 @@ sub initPlugin {
 		if ($bin) { $DEC{$p} = $bin } else { $log->warn("$p not found: those formats are skipped") }
 	}
 
+	if (my $flac = _flac14()) { $DEC{flac} = $flac; $log->info("32-bit FLAC: $flac") }
+	else { $log->warn('no flac 1.4 or newer: 32-bit FLAC files are skipped (the sox in LMS cannot read them)') }
+
 	$PYTHON = _numpy_python();
 	$log->info($PYTHON ? "dynamic range: $PYTHON (numpy)" : 'dynamic range: Perl (no python3 with numpy, slower)');
 
@@ -199,6 +202,17 @@ sub jobs {
 
 sub set_jobs { $WORKER->set_jobs(jobs()) if $WORKER }
 
+# flac 1.4 or newer (reads 32-bit FLAC; the one in LMS Bin is older), or undef
+sub _flac14 {
+	my %seen;
+	for my $f (grep { $_ && -x $_ && !$seen{$_}++ } '/usr/bin/flac', '/usr/local/bin/flac', Slim::Utils::Misc::findbin('flac')) {
+		my $out = eval { `'$f' --version 2>/dev/null` } // '';
+		my ($maj, $min) = $out =~ /flac (\d+)\.(\d+)/;
+		return $f if defined $min && ($maj > 1 || $min >= 4);
+	}
+	return undef;
+}
+
 # python3 koji ima numpy (brze merenje DR-a), ili undef
 sub _numpy_python {
 	for my $py (grep { $_ && -x $_ } Slim::Utils::Misc::findbin('python3'), '/usr/bin/python3', '/usr/local/bin/python3') {
@@ -240,13 +254,13 @@ sub _library {
 	my @types = _types($pass);
 	my $rows = eval {
 		Slim::Schema->dbh->selectall_arrayref(
-			'SELECT id, url, timestamp, filesize, content_type FROM tracks WHERE remote = 0 AND audio = 1 AND id > ? AND content_type IN ('
+			'SELECT id, url, timestamp, filesize, content_type, samplesize FROM tracks WHERE remote = 0 AND audio = 1 AND id > ? AND content_type IN ('
 			. join(',', ('?') x @types) . ') ORDER BY id LIMIT ?', { Slice => {} }, $after, @types, $limit);
 	};
 	if (!$rows) { $log->warn("library query: $@") if $@; return [] }
 	return [ map {
 		Plugins::Waveform::Command::item(url => $_->{url}, mtime => $_->{timestamp}, size => $_->{filesize},
-			id => $_->{id}, type => $_->{content_type}) || { id => $_->{id}, skip => 1 }
+			id => $_->{id}, type => $_->{content_type}, bits => $_->{samplesize}) || { id => $_->{id}, skip => 1 }
 	} @$rows ];
 }
 
@@ -264,11 +278,12 @@ sub _item_for_url {
 	my ($url) = @_;
 	return undef unless defined $url && $url =~ m{^file://};
 	my $r = eval {
-		Slim::Schema->dbh->selectrow_hashref('SELECT id, url, timestamp, filesize, content_type, remote FROM tracks WHERE url = ?', undef, $url);
+		Slim::Schema->dbh->selectrow_hashref('SELECT id, url, timestamp, filesize, content_type, samplesize, remote FROM tracks WHERE url = ?', undef, $url);
 	};
 	my $it;
 	if ($r && !$r->{remote}) {
-		$it = Plugins::Waveform::Command::item(url => $url, mtime => $r->{timestamp}, size => $r->{filesize}, type => $r->{content_type});
+		$it = Plugins::Waveform::Command::item(url => $url, mtime => $r->{timestamp}, size => $r->{filesize}, type => $r->{content_type},
+			bits => $r->{samplesize});
 	}
 	elsif (my $p = Plugins::Waveform::Command::parse_url($url)) {
 		my @st = stat $p->{file} or return undef;

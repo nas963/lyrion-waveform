@@ -22,7 +22,7 @@
 		<div>[% "PLUGIN_WAVEFORM_NO_SOX" | string %]</div>
 		[% ELSE %]
 		<div>[% "PLUGIN_WAVEFORM_DONE" | string %]: [% waveStatus.done %] / [% waveStatus.total %] ([% waveStatus.percent %]%)[% IF waveStatus.failed %], [% "PLUGIN_WAVEFORM_FAILED" | string %]: [% waveStatus.failed %][% END %]</div>
-		<div>[% "PLUGIN_WAVEFORM_DR_DONE" | string %]: [% waveStatus.dr_done %] / [% waveStatus.total %] ([% waveStatus.dr_percent %]%)[% IF !waveStatus.numpy %] &mdash; [% "PLUGIN_WAVEFORM_NO_NUMPY" | string %][% END %]</div>
+		<div>[% "PLUGIN_WAVEFORM_DR_DONE" | string %]: [% waveStatus.dr_done %] / [% waveStatus.total %] ([% waveStatus.dr_percent %]%)[% IF !waveStatus.numpy %], [% "PLUGIN_WAVEFORM_NO_NUMPY" | string %][% END %]</div>
 		<div>
 			[% IF waveStatus.running_paths.size %][% "PLUGIN_WAVEFORM_NOW" | string %]:
 			[% FOREACH p = waveStatus.running_paths %]<div>[% p | html %]</div>[% END %]

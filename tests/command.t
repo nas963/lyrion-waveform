@@ -41,6 +41,16 @@ like $C->can('build')->(%b, item => { file => '/m/a.flac', type => 'flc' }, pyth
 	qr{ \| '/usr/bin/python3' '-I' '/p/Plugins/Waveform/dr.py' '/o.json.dr' \| }, 'DR: python sa numpy-jem';
 ok !eval { $C->can('build')->(%b, decoders => {}, item => { file => '/m/a.ape', type => 'ape' }); 1 }, 'bez programa: greska';
 
+# 32-bit FLAC: the system flac (1.4+) decodes, LMS's sox would lose sync
+like $C->can('build')->(%b, decoders => { %dec, flac => '/usr/bin/flac' }, item => { file => '/m/32.flac', type => 'flc', bits => 32, start => 5 }),
+	qr{^'/usr/bin/flac' '-d' '-c' '-s' '--' '/m/32.flac' \| '/b/sox' '-V1' '-D' '--ignore-length' '-t' 'wav' '-' .* 'trim' '5' \| }, '32-bit FLAC: flac | sox';
+unlike $C->can('build')->(%b, decoders => { %dec, flac => '/usr/bin/flac' }, item => { file => '/m/24.flac', type => 'flc', bits => 24 }),
+	qr{/usr/bin/flac}, '24-bit FLAC: sox reads it';
+ok !eval { $C->can('build')->(%b, item => { file => '/m/32.flac', type => 'flc', bits => 32 }); 1 }, '32-bit FLAC without flac: error';
+like $@, qr/32-bit FLAC needs the flac program 1\.4 or newer/, '32-bit FLAC without flac: reason';
+is $C->can('item')->(url => 'file:///m/a.flac', type => 'flc', bits => 32)->{bits}, 32, 'item: bits';
+ok !exists $C->can('item')->(url => 'file:///m/a.flac', type => 'flc')->{bits}, 'item: no bits';
+
 my $cmd = $C->can('build')->(item => { file => "/m/it's.flac", start => 12.5, end => 200 }, out => '/t/o.json',
 	sox => '/b/sox', perl => '/usr/bin/perl', root => '/p', nice => [ 'nice', '-n', '15' ]);
 is $cmd, q{'nice' '-n' '15' '/b/sox' '-V1' '-D' '/m/it'\''s.flac' '-t' 'wav' '-e' 'signed' '-b' '16' '-c' '2' '-' 'trim' '12.5' '=200'}
