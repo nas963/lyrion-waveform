@@ -1,28 +1,28 @@
 package Plugins::Waveform::Plugin;
 
-# Talasni oblik pesama iz lokalne biblioteke (prikaz kao kod Roon-a). Talasi se racunaju unapred, u
-# pozadini, za celu biblioteku, i cuvaju u <cachedir>/waveform.db, pa su za lokalne fajlove tu cim pesma
-# krene. Pesma koja upravo krece i sledeca u plejlisti imaju prednost ispred skeniranja.
-# Racuna se u posebnim procesima niskog prioriteta (nice, ionice) sa LMS-ovim sox-om; zvuk se ne dira.
-# U istom prolazu se meri i dinamicki opseg (DR, kao kod Roon-a; DR.pm, brze dr.py ako ima numpy-ja).
-# Koliko pesama se racuna istovremeno bira se u podesavanjima (po jedna na jezgro).
+# Waveforms of the tracks in the local library (shown as in Roon). They are computed ahead of time, in the
+# background, for the whole library, and kept in <cachedir>/waveform.db, so for local files they are there as
+# soon as a track starts. The track that is starting and the next one in the playlist go before the scan.
+# Computed in separate low priority processes (nice, ionice) with the LMS sox; the audio is not touched.
+# The same pass measures the dynamic range (DR, as in Roon; DR.pm, or the faster dr.py when numpy is there).
+# How many tracks are computed at the same time is chosen in the settings (one per core).
 #
 # CLI (JSON-RPC):
 #   waveform get url:<url> | track_id:<id>  -> points, peak[], rms[] (0..1000)[, dr, dr_peak (dBFS),
-#                                              album_dr (kad je DR izmeren svim pesmama albuma)],
-#                                              ili error:not_ready
+#                                              album_dr (when every track of the album is measured)],
+#                                              or error:not_ready
 #   waveform status                         -> done, failed, total, dr, scan, running, jobs, halted
 #                                              (halted: background scan paused after many failures, see Worker)
 #   waveform put url:<url> peak:<a,b,..> rms:<a,b,..>
-#                                           upisuje talas pesme koja nije lokalni fajl (strim: Qobuz,
-#                                           TIDAL...); salje ga servis VU metra (plugin VUMeter), koji ga
-#                                           snimi dok pesma svira od pocetka do kraja
-#   waveform ready <url>                    (obavestenje kad je talas upisan; Cast ga prati)
+#                                           stores the waveform of a track that is not a local file (stream:
+#                                           Qobuz, TIDAL...); sent by the VU meter service (VUMeter plugin),
+#                                           which records it while the track plays from start to end
+#   waveform ready <url>                    (notification when a waveform is stored; Cast listens to it)
 #
-# Material Skin: HTML/EN/plugins/Waveform/material/waveform-material.js crta talas umesto trake napretka.
+# Material Skin: HTML/EN/plugins/Waveform/material/waveform-material.js draws the waveform in place of the progress bar.
 #
-# prefs plugin.waveform: scan  1 = skeniraj biblioteku u pozadini
-#                        jobs  0 = automatski (pola jezgara), inace broj istovremenih poslova
+# prefs plugin.waveform: scan  1 = scan the library in the background
+#                        jobs  0 = automatic (half the cores), otherwise the number of jobs at the same time
 
 use strict;
 use warnings;
@@ -57,7 +57,7 @@ my $log = Slim::Utils::Log->addLogCategory({
 
 my $prefs = preferences('plugin.waveform');
 
-# Koren za -I pomocnog procesa: folder koji sadrzi Plugins/Waveform.
+# Root for the helper process's -I: the folder that holds Plugins/Waveform.
 my $PLUGIN_ROOT = do {
 	my $f = File::Spec->rel2abs($INC{'Plugins/Waveform/Plugin.pm'} // __FILE__);
 	$f =~ s{/Plugins/Waveform/Plugin\.pm\z}{};
@@ -81,7 +81,7 @@ sub initPlugin {
 	my $cache = preferences('server')->get('cachedir');
 	$TMP = File::Spec->catdir($cache, 'waveform-tmp');
 	File::Path::mkpath($TMP) unless -d $TMP;
-	unlink glob("$TMP/job-*"), File::Spec->catfile($TMP, 'last-error.log');    # last-error.log: do 0.5
+	unlink glob("$TMP/job-*"), File::Spec->catfile($TMP, 'last-error.log');    # last-error.log: up to 0.5
 	$STORE = eval { Plugins::Waveform::Store->new(File::Spec->catfile($cache, 'waveform.db')) };
 	if (!$STORE) {
 		$log->error("waveform database: $@");
@@ -155,11 +155,11 @@ sub initPlugin {
 	Slim::Control::Request::subscribe(\&_on_newsong, [ ['playlist'], ['newsong'] ]);
 	Slim::Control::Request::subscribe(\&_on_rescan,  [ ['rescan'], ['done'] ]);
 
-	# Material Skin: talas umesto trake napretka (blok u <prefs>/material-skin/custom.js ucitava nasu skriptu)
+	# Material Skin: the waveform in place of the progress bar (a block in <prefs>/material-skin/custom.js loads our script)
 	my $mdir = File::Spec->catdir(Slim::Utils::Prefs::dir(), 'material-skin');
 	eval { Plugins::Waveform::MaterialBridge::install($mdir); 1 } or $log->error("Material Skin block not installed: $@");
 
-	# prvi korak tek kad se LMS smiri posle starta
+	# the first step only once LMS has settled after the start
 	_timer(30, sub { $WORKER->rescan if $WORKER });
 }
 
@@ -176,9 +176,9 @@ sub shutdownPlugin {
 
 sub getDisplayName { 'PLUGIN_WAVEFORM' }
 
-# ---------------------------------------------------------------- jezgra, python
+# ---------------------------------------------------------------- cores, python
 
-# broj jezgara (Linux: /proc/cpuinfo, macOS: sysctl)
+# number of cores (Linux: /proc/cpuinfo, macOS: sysctl)
 sub cores {
 	state $n;
 	return $n if $n;
@@ -194,7 +194,7 @@ sub cores {
 	return $n;
 }
 
-# istovremenih poslova: podesavanje, ili automatski pola jezgara (bar 1)
+# jobs at the same time: the setting, or automatically half the cores (at least 1)
 sub jobs {
 	my $j = $prefs->get('jobs') || 0;
 	return $j > 0 ? $j : List::Util::max(1, int(cores() / 2));
@@ -213,7 +213,7 @@ sub _flac14 {
 	return undef;
 }
 
-# python3 koji ima numpy (brze merenje DR-a), ili undef
+# python3 with numpy (faster DR measurement), or undef
 sub _numpy_python {
 	for my $py (grep { $_ && -x $_ } Slim::Utils::Misc::findbin('python3'), '/usr/bin/python3', '/usr/local/bin/python3') {
 		my $out = eval { `'$py' -I -c 'import numpy; print("numpy-ok")' 2>/dev/null` } // '';
@@ -222,7 +222,7 @@ sub _numpy_python {
 	return undef;
 }
 
-# ---------------------------------------------------------------- tajmeri
+# ---------------------------------------------------------------- timers
 
 sub _timer {
 	my ($secs, $cb) = @_;
@@ -242,7 +242,7 @@ sub _cancel_timer {
 	return;
 }
 
-# ---------------------------------------------------------------- biblioteka
+# ---------------------------------------------------------------- library
 
 sub _types {
 	my ($pass) = @_;
@@ -273,7 +273,7 @@ sub library_total {
 	return $n // 0;
 }
 
-# _item_for_url($url) -> $item za Worker (iz biblioteke, ili iz samog fajla ako ga biblioteka nema)
+# _item_for_url($url) -> $item for the Worker (from the library, or from the file itself if the library does not have it)
 sub _item_for_url {
 	my ($url) = @_;
 	return undef unless defined $url && $url =~ m{^file://};
@@ -294,7 +294,7 @@ sub _item_for_url {
 	return $dec && !$DEC{$dec} ? undef : $it;
 }
 
-# DR albuma: kad je izmeren svim pesmama albuma kome pripada pesma
+# album DR: when every track of the album the track belongs to is measured
 sub _album_dr {
 	my ($url) = @_;
 	my $urls = eval {
@@ -324,7 +324,7 @@ sub _cli_get {
 	my $url = _track_url($request);
 	my $item = $WORKER ? _item_for_url($url) : undef;
 	my $w = $STORE && defined $url ? $STORE->get($url) : undef;
-	$WORKER->want($item) if $item;    # nema talasa, ili je fajl u medjuvremenu promenjen
+	$WORKER->want($item) if $item;    # no waveform, or the file has changed since
 	if ($w) {
 		$request->addResult(ok => 1);
 		$request->addResult(points => $w->{points});
@@ -343,7 +343,7 @@ sub _cli_get {
 	$request->setStatusDone;
 }
 
-# talas strima: lokalni fajlovi se uvek racunaju iz samog fajla, pa se za njih ne prima
+# stream waveform: local files are always computed from the file itself, so none is accepted for them
 sub _cli_put {
 	my ($request) = @_;
 	my $url = $request->getParam('url');
@@ -433,9 +433,9 @@ sub _ready {
 	Slim::Control::Request::notifyFromArray(undef, [ 'waveform', 'ready', $url ]);
 }
 
-# ---------------------------------------------------------------- dogadjaji
+# ---------------------------------------------------------------- events
 
-# pesma krece: njen talas i talas sledece pesme ispred skeniranja
+# a track starts: its waveform and the next track's go ahead of the scan
 sub _on_newsong {
 	my ($request) = @_;
 	my $client = $request->client or return;

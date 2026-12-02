@@ -1,16 +1,16 @@
 /**
- * Waveform: talasni oblik pesme umesto trake napretka na Material Skin "Now Playing" strani
- * (kao kod Roon-a). Ucitava je custom.js koji postavlja plugin Waveform.
+  * Waveform: the track's waveform in place of the progress bar on the Material Skin "Now Playing" page
+  * (as in Roon). Loaded by the custom.js block the Waveform plugin sets up.
  *
- * Material-ova traka (#pos-slider, komponenta lms-progressbar) ostaje na mestu i radi kao i pre (klik i
- * prevlacenje premotavaju: Material racuna polozaj iz clientX i sirine trake); samo postaje visa, njena
- * boja se sakriva, a preko nje se crta canvas sa talasom. Talas se trazi od LMS-a
- * (["waveform","get","url:..."]) za lokalne fajlove i strimove sa snimljenim talasom (plugin VUMeter);
- * dok ga nema, traka je ista kao pre.
- * Tanka traka u donjem delu ekrana (.np-bar) se ne dira. Dinamicki opseg pesme (kad je izmeren) se
- * dodaje na kraj reda sa formatom fajla (.np-tech, i u donjoj traci .np-bar-tech): "DR12", u opisu i DR
- * albuma i vrh u dBFS.
- * Sve je u jednoj funkciji.
+  * Material's bar (#pos-slider, component lms-progressbar) stays in place and works as before (clicking and
+  * dragging seek: Material works out the position from clientX and the bar width); it only gets taller, its
+  * color is hidden, and a canvas with the waveform is drawn over it. The waveform is asked from LMS
+  * (["waveform","get","url:..."]) for local files and streams with a recorded waveform (VUMeter plugin);
+  * until it is there, the bar is the same as before.
+  * The thin bar at the bottom of the screen (.np-bar) is not touched. The track's dynamic range (when
+  * measured) is added to the end of the format line (.np-tech, and .np-bar-tech in the bottom bar): "DR12",
+  * with the album DR and the peak in dBFS in its tooltip.
+  * Everything is in one function.
  */
 (function () {
     'use strict';
@@ -18,11 +18,11 @@
     var WAIT_MS = 200;
     var WAIT_LIMIT = 300;
     var TICK_MS = 250;
-    var RETRY_FAST = 1000;     // talas se jos racuna: prvih 15 puta svake sekunde (FLAC je gotov za 1-3 s)
-    var RETRY_MS = 3000;       // ... pa na 3 s (hi-res, DSD)
-    var RETRY_LIMIT = 75;      // ... ukupno oko 3,5 minuta
-    var CACHE = 20;            // talasa u memoriji
-    var BAR_PX = 5;            // korak izmedju crta (crta 3 px, razmak 2 px)
+    var RETRY_FAST = 1000;     // the waveform is still being computed: the first 15 times every second (FLAC is done in 1-3 s)
+    var RETRY_MS = 3000;       // ... then every 3 s (hi-res, DSD)
+    var RETRY_LIMIT = 75;      // ... about 3.5 minutes in all
+    var CACHE = 20;            // waveforms kept in memory
+    var BAR_PX = 5;            // step between bars (bar 3 px, gap 2 px)
 
     var waves = {};            // url -> { state: loading|wait|ok|none, rms, max, tries, retry }
     var order = [];
@@ -63,8 +63,8 @@
         }
     }
 
-    // talas je tu, a DR jos nije izmeren (talas iz ranije verzije, racuna se ponovo): pitaj ponovo, a talas
-    // ostaje na ekranu
+    // the waveform is there, but its DR is not measured yet (waveform from an earlier version, being computed
+    // again): ask again, and the waveform stays on screen
     function refreshDr(url, w) {
         if (w.drBusy || w.drTries >= 40 || Date.now() < (w.drRetry || 0)) {
             return;
@@ -120,8 +120,8 @@
     function addStyle() {
         var css = document.createElement("style");
         css.textContent =
-            // talas 40 px: raste navise (red sa formatom fajla se podize za isto toliko, razmak od 5 px do
-            // talasa ostaje), donja ivica i dugmici ispod ostaju gde su bili; vreme levo i desno u sredini talasa
+            // wave 40 px: grows upwards (the format line goes up by the same amount, the 5 px gap to the wave
+            // stays), the bottom edge and the buttons below stay where they were; the times left and right in the middle of the wave
             // --wf-lift (0..20 px, set in tick): how far the wave and the format line go up. On a short phone
             // screen there is less room under the track details (rating stars), then the wave is lower; the
             // space it takes in the layout stays 40 px, so nothing else moves
@@ -137,7 +137,7 @@
         document.head.appendChild(css);
     }
 
-    // boja odsviranog dela je Material-ova (tema), ostatak je ista boja providnija
+    // the played part has Material's color (theme), the rest the same color, more transparent
     function colors(bar) {
         var v = bar.querySelector(".value");
         var c = v ? getComputedStyle(v).backgroundColor : "";
@@ -194,8 +194,8 @@
         }
     }
 
-    // "DR12" na kraju reda sa formatom; Material menja samo tekst tog reda, pa se element dodaje (i
-    // vraca ako ga Vue izbaci) u svakom koraku
+    // "DR12" at the end of the format line; Material only changes the text of that line, so the element is added
+    // (and put back if Vue removes it) on every step
     function showDr(w) {
         var dr = w && "ok" == w.state && null !== w.dr && !isNaN(w.dr) ? Math.round(w.dr) : null;
         var techs = document.querySelectorAll(".np-tech, .np-bar-tech");
@@ -250,7 +250,7 @@
             var ps = np && np.playerStatus;
             var cur = ps && ps.current;
             var url = cur && cur.url;
-            // lokalni fajlovi, i strimovi kojima je servis VU metra snimio talas (ostalo: "none")
+            // local files, and streams whose waveform the VU meter service recorded (anything else: "none")
             var w = url ? load(url) : null;
             var on = !!(w && "ok" == w.state);
             var bars = document.querySelectorAll(".pbar");

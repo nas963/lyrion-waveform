@@ -1,20 +1,20 @@
 package Plugins::Waveform::DR;
 
-# Dinamicki opseg pesme (DR, kao kod Roon-a i "DR Meter"-a, algoritam Pleasurize Music Foundation-a):
-#   - svaki kanal se deli na blokove od 3 s; za blok: RMS = sqrt(2 * srednji kvadrat) (sinus pune skale
-#     je 0 dB) i vrh (najveci |uzorak|);
-#   - RMS najglasnijih 20% blokova (koren srednjeg kvadrata) i drugi najveci vrh blokova;
-#   - DR kanala = 20 log10(drugi vrh / RMS glasnih blokova), DR pesme = prosek kanala (prikazuje se
-#     zaokruzen, "DR12"); DR albuma = zaokruzen prosek zaokruzenih DR-ova pesama.
+# Dynamic range of a track (DR, as in Roon and the "DR Meter", algorithm of the Pleasurize Music Foundation):
+#   - each channel is cut into 3 s blocks; per block: RMS = sqrt(2 * mean square) (a full scale sine
+#     is 0 dB) and the peak (largest |sample|);
+#   - RMS of the loudest 20% of blocks (root of the mean square) and the second highest block peak;
+#   - channel DR = 20 log10(second peak / RMS of the loud blocks), track DR = average of the channels (shown
+#     rounded, "DR12"); album DR = rounded average of the rounded track DRs.
 #
-# Racuna se u istom prolazu kao talas: prvi sox daje stereo 16-bit WAV u izvornoj frekvenciji, ovaj
-# filter ga propusta nepromenjenog dalje (drugi sox pravi mono za talas) i na kraju upisuje rezultat:
+# Computed in the same pass as the waveform: the first sox gives stereo 16-bit WAV at the native rate, this
+# filter passes it on unchanged (the second sox makes mono for the waveform) and writes the result at the end:
 #
-#   sox ... -t wav -e signed -b 16 -c 2 - | perl -MPlugins::Waveform::DR -e 'Plugins::Waveform::DR::main()' -- <izlaz.dr> | sox ...
+#   sox ... -t wav -e signed -b 16 -c 2 - | perl -MPlugins::Waveform::DR -e 'Plugins::Waveform::DR::main()' -- <output.dr> | sox ...
 #
-# Brza varijanta istog filtera je dr.py (python3 + numpy); ova, u cistom Perlu, racuna RMS iz svakog
-# k-tog uzorka (oko RMS_RATE uzoraka u sekundi po kanalu: za RMS bloka od 3 s je to dovoljno tacno),
-# a vrhove iz svih uzoraka. Bez Slim zavisnosti.
+# The fast variant of the same filter is dr.py (python3 + numpy); this one, in plain Perl, takes the RMS from
+# every k-th sample (about RMS_RATE samples per second per channel: accurate enough for a 3 s block RMS),
+# and the peaks from all samples. No Slim dependencies.
 
 use strict;
 use warnings;
@@ -35,7 +35,7 @@ sub new {
 		rms => [[], []], peak => [[], []] }, $class;
 }
 
-# add($bytes): s16le stereo, ceo broj frejmova (4 bajta)
+# add($bytes): s16le stereo, a whole number of frames (4 bytes)
 sub add {
 	my ($self, $data) = @_;
 	my $frames = int(length($data) / 4);
@@ -80,21 +80,21 @@ sub _close {
 	return;
 }
 
-# result -> { dr, l, r, peak (dBFS) } ili undef (tisina, nista nije stiglo)
+# result -> { dr, l, r, peak (dBFS) } or undef (silence, nothing arrived)
 sub result {
 	my ($self) = @_;
-	$self->_close;    # krnji poslednji blok
+	$self->_close;    # the last, partial block
 	return calc($self->{rms}, $self->{peak});
 }
 
-# calc([[rmsL...], [rmsR...]], [[peakL...], [peakR...]]) (0..1 od pune skale, po bloku) -> rezultat
+# calc([[rmsL...], [rmsR...]], [[peakL...], [peakR...]]) (0..1 of full scale, per block) -> result
 sub calc {
 	my ($rms, $peak) = @_;
 	my (@dr, $max);
 	for my $c (0, 1) {
 		my @r = sort { $b <=> $a } @{ $rms->[$c] || [] } or next;
 		my @p = sort { $b <=> $a } @{ $peak->[$c] || [] };
-		my $k = List::Util::max(1, int(@r * TOP));    # kao dr14_t.meter: nanize, bar 1
+		my $k = List::Util::max(1, int(@r * TOP));    # as in dr14_t.meter: rounded down, at least 1
 		my $top = sqrt(List::Util::sum0(map { $_ * $_ } @r[0 .. $k - 1]) / $k);
 		my $p2 = @p > 1 ? $p[1] : $p[0];
 		$max = $p[0] if !defined $max || $p[0] > $max;
@@ -106,7 +106,7 @@ sub calc {
 		peak => $r2->(20 * log($max) / log(10)) };
 }
 
-# WAV zaglavlje sa ulaza (prepisuje ga na izlaz) -> { rate, channels, bits }; posle njega idu uzorci
+# WAV header from the input (copied to the output) -> { rate, channels, bits }; the samples follow it
 sub _header {
 	my ($in, $out) = @_;
 	my $get = sub {
@@ -161,7 +161,7 @@ sub write_file {
 	return 1;
 }
 
-# read_file($path) -> { dr, peak } ili undef
+# read_file($path) -> { dr, peak } or undef
 sub read_file {
 	my ($path) = @_;
 	open my $fh, '<:raw', $path or return undef;
@@ -174,8 +174,8 @@ sub read_file {
 	return { dr => $r->{dr} + 0, (defined $r->{peak} && $r->{peak} =~ $num ? (peak => $r->{peak} + 0) : ()) };
 }
 
-# Pomocni proces: argument <izlaz.dr>, WAV na stdin-u, isti WAV na stdout-u. Rezultat se upisuje pre
-# nego sto se izlaz zatvori, pa je gotov kad sledeci program u nizu vidi kraj.
+# Helper process: argument <output.dr>, WAV on stdin, the same WAV on stdout. The result is written before
+# the output is closed, so it is ready when the next program in the pipe sees the end.
 sub main {
 	my ($file) = @ARGV;
 	die "usage: DR::main -- <output.dr>\n" unless defined $file;

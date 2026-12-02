@@ -1,16 +1,16 @@
 package Plugins::Waveform::Command;
 
-# Iz LMS url-a pesme pravi $item za Worker, i POSIX sh komandu (bez bash-a, radi i na busybox-u) koja u jednom dekodovanju racuna talas i
-# dinamicki opseg:
-#   sox -D <fajl> -t wav -e signed -b 16 -c 2 - [trim S =E] [DSD: rate -m 88200 sinc -24k]
-#     | DR filter (dr.py sa numpy-jem, ili perl DR::main) -- <izlaz>.dr       (WAV prolazi nepromenjen)
+# Turns an LMS track url into an $item for the Worker, and builds a POSIX sh command (no bash, works on
+# busybox too) that computes the waveform and the dynamic range in one decoding pass:
+#   sox -D <file> -t wav -e signed -b 16 -c 2 - [trim S =E] [DSD: rate -m 88200 sinc -24k]
+#     | DR filter (dr.py with numpy, or perl DR::main) -- <output>.dr       (the WAV passes through unchanged)
 #     | sox --ignore-length -t wav - -t raw -e signed -b 16 -c 1 - lowpass 10000 rate -q 11025
-#     | perl ... Wave::main -- <izlaz>
-# svaki deo sa nice/ionice. Formate koje sox ne cita (ALAC/AAC, APE, WavPack) prvo dekoduje LMS-ov
-# program u WAV (kao u convert.conf): faad|mac|wvunpack ... | sox --ignore-length -t wav - ...
+#     | perl ... Wave::main -- <output>
+# each part under nice/ionice. Formats sox does not read (ALAC/AAC, APE, WavPack) are first decoded to WAV
+# by the LMS program (as in convert.conf): faad|mac|wvunpack ... | sox --ignore-length -t wav - ...
 # 32-bit FLAC: LMS's sox (libFLAC older than 1.4) loses sync on it, so it is decoded by the system flac
 # (1.4 or newer, found by the plugin): flac -d -c -s ... | sox --ignore-length -t wav - ...
-# Cist Perl, bez Slim zavisnosti.
+# Plain Perl, no Slim dependencies.
 
 use strict;
 use warnings;
@@ -18,18 +18,18 @@ use warnings;
 use Plugins::Waveform::Wave;
 
 use constant LOWPASS => 10000;
-use constant DSD_RATE => 88200;    # DSD -> PCM za dinamicki opseg (i dalje za talas)
+use constant DSD_RATE => 88200;    # DSD -> PCM for the dynamic range (and then for the waveform)
 
 # LMS content_type -> pass (0: PCM, 1: DSD).
 our %TYPES = (flc => 0, mp3 => 0, wav => 0, aif => 0, ogg => 0, ops => 0, dsf => 1, dff => 1,
 	alc => 0, mp4 => 0, aac => 0, ape => 0, wvp => 0);
-# tipovi koje sox ne cita: program (iz LMS Bin) koji ih dekoduje u WAV na stdout
+# types sox does not read: the program (from LMS Bin) that decodes them to WAV on stdout
 our %DECODER = (alc => 'faad', mp4 => 'faad', aac => 'faad', ape => 'mac', wvp => 'wvunpack');
 my %EXT = (flac => 'flc', flc => 'flc', mp3 => 'mp3', wav => 'wav', aif => 'aif', aiff => 'aif',
 	ogg => 'ogg', opus => 'ops', dsf => 'dsf', dff => 'dff', m4a => 'mp4', mp4 => 'mp4', aac => 'aac',
 	ape => 'ape', wv => 'wvp');
 
-# types(\%programi) -> tipovi koji mogu da se racunaju sa programima koji postoje ({ faad => putanja, ... })
+# types(\%programs) -> the types that can be computed with the programs found ({ faad => path, ... })
 sub types {
 	my ($have) = @_;
 	return grep { !$DECODER{$_} || $have->{ $DECODER{$_} } } sort keys %TYPES;
@@ -43,7 +43,7 @@ sub type_for_file {
 
 sub _unescape { my $s = shift; $s =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge; return $s }
 
-# parse_url('file:///a/b.flac#12.5-200') -> { file => '/a/b.flac', start => 12.5, end => 200 } ili undef
+# parse_url('file:///a/b.flac#12.5-200') -> { file => '/a/b.flac', start => 12.5, end => 200 } or undef
 sub parse_url {
 	my ($url) = @_;
 	return undef unless defined $url && $url =~ m{\Afile://(?:localhost)?(/[^#]*)(?:#(.*))?\z}s;
@@ -57,14 +57,26 @@ sub parse_url {
 	return $it;
 }
 
-# item(url => ..., mtime => ..., size => ...[, id => ..., type => ..., bits => sample size]) -> $item ili undef
+# item(url => ..., mtime => ..., size => ...[, id => ..., type => ..., bits => sample size]) -> $item or undef
 sub item {
 	my (%a) = @_;
 	my $it = parse_url($a{url}) or return undef;
 	my $type = $a{type} // type_for_file($it->{file});
 	return undef unless defined $type && exists $TYPES{$type};
+	my $bits = $a{bits} || ($type eq 'flc' ? flac_bits($it->{file}) : undef);
 	return { %$it, url => $a{url}, mtime => $a{mtime} // 0, size => $a{size} // 0, type => $type,
-		(defined $a{id} ? (id => $a{id}) : ()), ($a{bits} ? (bits => $a{bits} + 0) : ()) };
+		(defined $a{id} ? (id => $a{id}) : ()), ($bits ? (bits => $bits + 0) : ()) };
+}
+
+# flac_bits($file) -> bits per sample from the FLAC STREAMINFO block, or undef (when the library does not know)
+sub flac_bits {
+	my ($file) = @_;
+	open my $fh, '<:raw', $file or return undef;
+	my $n = read $fh, my $h, 22;
+	close $fh;
+	return undef unless ($n // 0) == 22 && substr($h, 0, 4) eq 'fLaC' && (ord(substr $h, 4, 1) & 0x7f) == 0;
+	my ($b20, $b21) = map { ord substr $h, $_, 1 } 20, 21;
+	return ((($b20 & 1) << 4) | ($b21 >> 4)) + 1;
 }
 
 sub shell_quote {
@@ -77,7 +89,7 @@ sub shell_quote {
 sub _num { my $v = sprintf '%.3f', shift; $v =~ s/\.?0+\z//; return $v }
 
 # build(item => $item, out => $json, sox => $sox, perl => $perl, root => $plugins_root, nice => [...],
-#       decoders => { faad => putanja, mac => ..., wvunpack => ..., flac => system flac 1.4+ }[, python => python3 sa numpy-jem])
+#       decoders => { faad => path, mac => ..., wvunpack => ..., flac => system flac 1.4+ }[, python => python3 with numpy])
 sub build {
 	my (%a) = @_;
 	my $it = $a{item};
@@ -85,8 +97,7 @@ sub build {
 	my @dec;
 	my $type = $it->{type} // type_for_file($it->{file}) // '';
 	if ($type eq 'flc' && ($it->{bits} // 0) > 24) {
-		my $bin = ($a{decoders} || {})->{flac} or die "32-bit FLAC needs the flac program 1.4 or newer, which was not found
-";
+		my $bin = ($a{decoders} || {})->{flac} or die "32-bit FLAC needs the flac program 1.4 or newer, which was not found\n";
 		@dec = ($bin, '-d', '-c', '-s', '--', $it->{file});
 	}
 	elsif (my $prog = $DECODER{$type}) {
@@ -95,23 +106,25 @@ sub build {
 			: $prog eq 'mac' ? ($bin, $it->{file}, '-', '-d')
 			: ($bin, $it->{file}, '-wq', '-o', '-');
 	}
-	# 1. dekodovanje: stereo 16-bit WAV u izvornoj frekvenciji (bez dithera), mono se udvostruci.
-	#    DSD: u PCM 88.2 kHz, ultrazvucni sum DSD-a iznad 24 kHz se odseca (inace bi dizao vrhove).
-	my @sox = ($a{sox}, '-V1', '-D', (@dec ? ('--ignore-length', '-t', 'wav', '-') : $it->{file}),
+	# 1. decoding: stereo 16-bit WAV at the native rate (no dither), mono is doubled.
+	#    DSD: to PCM 88.2 kHz, the DSD ultrasonic noise above 24 kHz is cut off (it would raise the peaks).
+	#    MP3 is named with -t: some .mp3 files are MP3 inside a WAV (RIFF) wrapper, which sox would open
+	#    as WAV and refuse ("WAV file encoding `MP3' is not supported").
+	my @sox = ($a{sox}, '-V1', '-D', (@dec ? ('--ignore-length', '-t', 'wav', '-') : (($type eq 'mp3' ? ('-t', 'mp3') : ()), $it->{file})),
 		'-t', 'wav', '-e', 'signed', '-b', '16', '-c', '2', '-');
 	push @sox, 'trim', _num($it->{start}), (defined $it->{end} ? '=' . _num($it->{end}) : ()) if defined $it->{start};
 	push @sox, 'rate', '-m', DSD_RATE, 'sinc', '-24k' if ($TYPES{$type} // 0) == 1;
-	# 2. dinamicki opseg (filter propusta WAV dalje)
+	# 2. dynamic range (the filter passes the WAV on)
 	my @dr = $a{python}
 		? ($a{python}, '-I', "$a{root}/Plugins/Waveform/dr.py", "$a{out}.dr")
 		: ($a{perl}, '-I', $a{root}, '-MPlugins::Waveform::DR', '-e', 'Plugins::Waveform::DR::main()', '--', "$a{out}.dr");
-	# 3. mono za talas. lowpass pre brze konverzije: 'rate -q' nema anti-alias filter, pa bi ultrazvucni
-	#    sum (PCM prepisan sa SACD-a) presao u talas kao skoro konstantan nivo blizu pune skale. 10 kHz je
-	#    ispod Nyquist-a svakog ulaza, a za prikaz je dovoljno.
+	# 3. mono for the waveform. lowpass before the fast conversion: 'rate -q' has no anti-alias filter, so
+	#    ultrasonic noise (PCM copied from SACD) would end up in the waveform as an almost constant level
+	#    near full scale. 10 kHz is below the Nyquist frequency of every input and enough for the display.
 	my @mono = ($a{sox}, '-V1', '--ignore-length', '-t', 'wav', '-', '-t', 'raw', '-e', 'signed', '-b', '16', '-c', '1', '-',
 		'lowpass', LOWPASS, 'rate', '-q', Plugins::Waveform::Wave::RATE());
 	my @perl = ($a{perl}, '-I', $a{root}, '-MPlugins::Waveform::Wave', '-e', 'Plugins::Waveform::Wave::main()', '--', $a{out});
-	# bez 'set -o pipefail' (nema ga u dash-u ni u starijem busybox-u): Worker o uspehu sudi po izlaznom fajlu
+	# no 'set -o pipefail' (dash and older busybox lack it): the Worker judges success by the output file
 	return join(' | ', map { join ' ', map { shell_quote($_) } @nice, @$_ } grep { @$_ } \@dec, \@sox, \@dr, \@mono, \@perl);
 }
 

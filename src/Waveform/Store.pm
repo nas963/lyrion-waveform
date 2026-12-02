@@ -1,14 +1,14 @@
 package Plugins::Waveform::Store;
 
-# Baza talasa (SQLite, poseban fajl u LMS kes folderu, ne library.db). Kljuc je LMS url pesme
-# (file:///...#start-end za pesme iz cue fajla); uz talas se cuvaju mtime i velicina fajla iz
-# biblioteke, pa se talas racuna ponovo kad se fajl promeni. Neuspeo pokusaj se pamti (ok = 0)
-# da skeniranje ne bi stalno ponavljalo fajl koji sox ne cita; ponavlja se posle RETRY_FAILED.
+# Waveform database (SQLite, a separate file in the LMS cache folder, not library.db). The key is the LMS
+# track url (file:///...#start-end for tracks from a cue sheet); the file's mtime and size from the library
+# are stored with the waveform, so it is computed again when the file changes. A failed attempt is kept (ok = 0)
+# so the scan does not keep retrying a file sox cannot read; it is retried after RETRY_FAILED.
 #
-# Vrednosti 0..1000 se cuvaju kao 16-bitni brojevi (pack 'n*'): 400 tacaka = 800 B po nizu.
-# Uz talas lokalnog fajla ide i dinamicki opseg (dr, dB; dr_peak, dBFS) i verzija njegovog racunanja
-# (drv): pesma kojoj DR jos nije meren (talas iz verzije pre 0.6.0) nije "sveza", pa je skeniranje
-# obradi ponovo; talas ostaje u bazi dok se ne upise novi.
+# Values 0..1000 are stored as 16-bit numbers (pack 'n*'): 400 points = 800 B per array.
+# A local file's waveform comes with the dynamic range (dr, dB; dr_peak, dBFS) and the version of its
+# computation (drv): a track whose DR is not measured yet (waveform from before 0.6.0) is not "fresh", so
+# the scan does it again; the waveform stays in the database until the new one is stored.
 
 use strict;
 use warnings;
@@ -16,8 +16,8 @@ use warnings;
 use DBI ();
 
 use constant RETRY_FAILED => 7 * 86400;
-# verzija racunanja: kad se promeni (0.4.0: lowpass pre konverzije, DSD je ranije bio pogresan), svi
-# talasi se brisu i racunaju ponovo
+# computation version: when it changes (0.4.0: lowpass before the conversion, DSD was wrong before), all
+# waveforms are deleted and computed again
 use constant VERSION => 2;
 use constant DR_VERSION => 1;
 
@@ -46,7 +46,7 @@ sub close { my $s = shift; $s->{dbh}->disconnect if $s->{dbh}; delete $s->{dbh};
 
 sub _n { defined $_[0] && $_[0] =~ /^-?\d+(?:\.\d+)?\z/ ? int $_[0] : 0 }
 
-# get($url) -> { points, peak, rms[, dr, dr_peak] } ili undef (nema, ili neuspeo pokusaj)
+# get($url) -> { points, peak, rms[, dr, dr_peak] } or undef (none, or a failed attempt)
 sub get {
 	my ($s, $url) = @_;
 	my $r = $s->{dbh}->selectrow_hashref('SELECT ok, points, peak, rms, dr, dr_peak FROM waves WHERE url = ?', undef, $url);
@@ -58,7 +58,7 @@ sub get {
 		(defined $r->{dr} ? (dr => $r->{dr} + 0) : ()), (defined $r->{dr_peak} ? (dr_peak => $r->{dr_peak} + 0) : ()) };
 }
 
-# drs(@urls) -> { url => dr } za pesme kojima je DR izmeren
+# drs(@urls) -> { url => dr } for the tracks whose DR is measured
 sub drs {
 	my ($s, @urls) = @_;
 	my %dr;
@@ -70,7 +70,7 @@ sub drs {
 	return \%dr;
 }
 
-# album_dr(@dr_pesama) -> zaokruzen prosek zaokruzenih vrednosti (kao "DR Meter"), ili undef
+# album_dr(@track_drs) -> rounded average of the rounded values (as in the "DR Meter"), or undef
 sub album_dr {
 	my @v = grep { defined } @_ or return undef;
 	my $sum = 0;
@@ -78,7 +78,7 @@ sub album_dr {
 	return int($sum / @v + 0.5);
 }
 
-# fresh($url, $mtime, $size) -> 1 ako je pesma vec obradjena za taj fajl (talas, ili skoriji neuspeh)
+# fresh($url, $mtime, $size) -> 1 if the track is already done for this file (waveform, or a recent failure)
 sub fresh {
 	my ($s, $url, $mtime, $size, $now) = @_;
 	my $r = $s->{dbh}->selectrow_arrayref('SELECT mtime, size, ok, updated, drv FROM waves WHERE url = ?', undef, $url)
@@ -88,9 +88,9 @@ sub fresh {
 	return (($now // time) - ($r->[3] // 0)) < RETRY_FAILED ? 1 : 0;
 }
 
-# put($url, $mtime, $size, { peak, rms[, dr => { dr, peak }] }[, $now][, drv => 0]): talas lokalnog fajla
-# (iz Worker-a) je prosao i merenje DR-a (drv = DR_VERSION, i kad DR nije mogao da se izmeri, npr.
-# tisina); talas strima (waveform put) nema DR (drv => 0)
+# put($url, $mtime, $size, { peak, rms[, dr => { dr, peak }] }[, $now][, drv => 0]): a local file's waveform
+# (from the Worker) has been through the DR measurement (drv = DR_VERSION, also when DR could not be measured,
+# e.g. silence); a stream's waveform (waveform put) has no DR (drv => 0)
 sub put {
 	my ($s, $url, $mtime, $size, $w, $now, %o) = @_;
 	my $clip = sub { map { my $v = int($_ // 0); $v < 0 ? 0 : $v > 1000 ? 1000 : $v } @{ $_[0] } };
@@ -122,8 +122,8 @@ sub failures {
 # retry_failed() -> number of failures forgotten, so the scan tries those tracks again
 sub retry_failed { return $_[0]{dbh}->do('DELETE FROM waves WHERE ok = 0') + 0 }
 
-# parse_wave("1,2,3", "1,2,3") -> { points, peak, rms } ili undef: isti broj tacaka (50..2000),
-# celi brojevi 0..1000
+# parse_wave("1,2,3", "1,2,3") -> { points, peak, rms } or undef: the same number of points (50..2000),
+# whole numbers 0..1000
 sub parse_wave {
 	my ($peak, $rms) = @_;
 	my @w;
@@ -138,7 +138,7 @@ sub parse_wave {
 	return { points => $n, peak => $w[0], rms => $w[1] };
 }
 
-# counts -> { ok, failed, dr (talas sa izmerenim DR-om), drv (talas koji je prosao merenje DR-a) }
+# counts -> { ok, failed, dr (waveforms with a measured DR), drv (waveforms that went through the DR measurement) }
 sub counts {
 	my ($s) = @_;
 	my ($ok, $bad, $dr, $drv) = $s->{dbh}->selectrow_array('SELECT COALESCE(SUM(ok = 1), 0), COALESCE(SUM(ok = 0), 0),'
@@ -146,7 +146,7 @@ sub counts {
 	return { ok => $ok + 0, failed => $bad + 0, dr => $dr + 0, drv => $drv + 0 };
 }
 
-# clear(): brise sve talase (podesavanja: "racunaj ponovo")
+# clear(): deletes all waveforms (settings: "compute again")
 sub clear { $_[0]{dbh}->do('DELETE FROM waves'); return 1 }
 
 1;

@@ -1,9 +1,9 @@
 package Plugins::Waveform::Runner;
 
-# Pokretanje jedne sh komande u LMS-u: fork u sopstvenoj grupi procesa (kill pogadja i sox i perl),
-# stdout u /dev/null, stderr u $errfile. Kraj procesa se proverava tajmerom (waitpid WNOHANG); LMS-ov
-# event loop ume sam da pokupi decu (waitpid tada vraca -1), zato uspeh ne zavisi od izlaznog koda:
-# Worker gleda da li je izlazni fajl napisan.
+# Runs one sh command inside LMS: fork in its own process group (kill hits both sox and perl),
+# stdout to /dev/null, stderr to $errfile. The end of the process is checked by a timer (waitpid WNOHANG);
+# the LMS event loop may reap the children itself (waitpid then returns -1), so success does not depend on
+# the exit code: the Worker checks whether the output file was written.
 
 use strict;
 use warnings;
@@ -25,11 +25,11 @@ sub spawn {
 		eval {
 			POSIX::setpgid(0, 0);
 			$SIG{$_} = 'DEFAULT' for qw(PIPE CHLD TERM INT);
-			for my $h (\*STDIN, \*STDOUT, \*STDERR) { untie *$h if tied *$h }    # LMS vezuje STDOUT/STDERR za log
+			for my $h (\*STDIN, \*STDOUT, \*STDERR) { untie *$h if tied *$h }    # LMS ties STDOUT/STDERR to its log
 			open STDIN, '<', '/dev/null';
 			open STDOUT, '>', '/dev/null';
 			open STDERR, '>', ($a{errfile} // '/dev/null') or open STDERR, '>', '/dev/null';
-			exec '/bin/sh', '-c', $a{cmd};    # POSIX sh: piCorePlayer (busybox) nema bash
+			exec '/bin/sh', '-c', $a{cmd};    # POSIX sh: piCorePlayer (busybox) has no bash
 		};
 		POSIX::_exit(127);
 	}
@@ -46,7 +46,7 @@ sub _poll {
 	if ($r == $self->{pid} || $r == -1) {
 		$self->{done} = 1;
 		my $st = $r == -1 ? 255 : ($? & 127 ? 128 + ($? & 127) : $? >> 8);
-		CORE::kill('KILL', -$self->{pid});    # zaostali clan grupe (ESRCH se ignorise)
+		CORE::kill('KILL', -$self->{pid});    # a member of the group left behind (ESRCH is ignored)
 		my $cb = delete $self->{on_exit};
 		if ($cb) { eval { $cb->($st); 1 } or warn "Waveform on_exit: $@" }
 		return;

@@ -1,10 +1,10 @@
-"""Dinamicki opseg (DR) pesme, brza varijanta filtera DR.pm (python3 + numpy); isti algoritam i isti
-izlaz, a RMS blokova se racuna iz svih uzoraka.
+"""Dynamic range (DR) of a track, the fast variant of the DR.pm filter (python3 + numpy); same algorithm and
+same output, and the block RMS is taken from all samples.
 
-    sox ... -t wav -e signed -b 16 -c 2 - | python3 -I dr.py <izlaz.dr> | sox ...
+    sox ... -t wav -e signed -b 16 -c 2 - | python3 -I dr.py <output.dr> | sox ...
 
-WAV sa ulaza se nepromenjen prepisuje na izlaz; rezultat ({"v":1,"dr","l","r","peak"}) se upisuje pre
-nego sto se izlaz zatvori.
+The input WAV is copied to the output unchanged; the result ({"v":1,"dr","l","r","peak"}) is written before
+the output is closed.
 """
 import json
 import math
@@ -23,13 +23,13 @@ def header(inp, out):
     def get(n):
         b = inp.read(n)
         if len(b) != n:
-            raise SystemExit('WAV: kratko zaglavlje')
+            raise SystemExit('WAV: short header')
         out.write(b)
         return b
 
     riff = get(12)
     if riff[:4] != b'RIFF' or riff[8:12] != b'WAVE':
-        raise SystemExit('WAV: nije RIFF/WAVE')
+        raise SystemExit('WAV: not RIFF/WAVE')
     f = {}
     while True:
         cid, size = struct.unpack('<4sI', get(8))
@@ -55,9 +55,9 @@ class Meter:
             return
         b = self.block if n >= self.block else n
         for blk in x.reshape(-1, b, 2):
-            t = np.ascontiguousarray(blk.T)                            # (2, b): kanal po kanal
+            t = np.ascontiguousarray(blk.T)                            # (2, b): channel by channel
             f = t.astype(np.float64)
-            ms = np.einsum('ij,ij->i', f, f) / b                       # srednji kvadrat po kanalu
+            ms = np.einsum('ij,ij->i', f, f) / b                       # mean square per channel
             pk = np.maximum(t.max(axis=1).astype(np.int32), -t.min(axis=1).astype(np.int32))
             for c in (0, 1):
                 self.rms[c].append(math.sqrt(2 * ms[c]) / FULL)
@@ -84,7 +84,7 @@ def calc(rms, peak):
         if not r:
             continue
         p = sorted(peak[c], reverse=True)
-        k = max(1, int(len(r) * TOP))             # nanize, bar 1
+        k = max(1, int(len(r) * TOP))             # rounded down, at least 1
         top = math.sqrt(sum(v * v for v in r[:k]) / k)
         p2 = p[1] if len(p) > 1 else p[0]
         mx = p[0] if mx is None or p[0] > mx else mx
@@ -98,11 +98,11 @@ def calc(rms, peak):
 
 def main():
     if len(sys.argv) != 2:
-        raise SystemExit('upotreba: dr.py <izlaz.dr>')
+        raise SystemExit('usage: dr.py <output.dr>')
     inp, out = sys.stdin.buffer, sys.stdout.buffer
     f = header(inp, out)
     if f.get('channels') != 2 or f.get('bits') != 16:
-        raise SystemExit('DR: ocekuje se stereo 16-bit')
+        raise SystemExit('DR: expected stereo 16-bit')
     m = Meter(f['rate'])
     carry = b''
     while True:

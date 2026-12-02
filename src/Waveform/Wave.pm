@@ -1,14 +1,14 @@
 package Plugins::Waveform::Wave;
 
-# Talasni oblik pesme (prikaz kao kod Roon-a): POINTS tacaka kroz celu pesmu, za svaku vrh i RMS
-# (0..1000 od pune skale). Racuna se u posebnom procesu niskog prioriteta iz mono PCM-a koji daje
-# sox (s16le, RATE Hz); zvuk koji ide plejeru se ne dira.
+# Waveform of a track (shown as in Roon): POINTS points across the whole track, each with a peak and an RMS
+# (0..1000 of full scale). Computed in a separate low priority process from the mono PCM that sox gives
+# (s16le, RATE Hz); the audio going to the player is not touched.
 #
-#   sox -V1 <fajl> -t raw -e signed -b 16 -c 1 - [trim S =E] lowpass 10000 rate -q 11025 \
-#     | perl -I<plugins_root> -MPlugins::Waveform::Wave -e 'Plugins::Waveform::Wave::main()' -- <izlaz.json>
+#   sox -V1 <file> -t raw -e signed -b 16 -c 1 - [trim S =E] lowpass 10000 rate -q 11025 \
+#     | perl -I<plugins_root> -MPlugins::Waveform::Wave -e 'Plugins::Waveform::Wave::main()' -- <output.json>
 #
-# Duzina pesme ne mora da se zna unapred: PCM se sabira po blokovima od BLOCK uzoraka, a blokovi se na
-# kraju dele na POINTS tacaka. Cist Perl, bez Slim zavisnosti.
+# The track length need not be known in advance: PCM is summed in blocks of BLOCK samples, and at the end
+# the blocks are divided into POINTS points. Plain Perl, no Slim dependencies.
 
 use strict;
 use warnings;
@@ -18,9 +18,9 @@ use List::Util ();
 
 use constant POINTS => 400;
 use constant RATE   => 11025;
-use constant BLOCK  => 1024;     # uzoraka po bloku (~93 ms)
+use constant BLOCK  => 1024;     # samples per block (~93 ms)
 
-# compute($fh[, points => N]) -> { points, peak => [...], rms => [...] }, ili undef ako nema zvuka
+# compute($fh[, points => N]) -> { points, peak => [...], rms => [...] }, or undef when there is no audio
 sub compute {
 	my ($fh, %o) = @_;
 	my $points = $o{points} || POINTS;
@@ -32,7 +32,7 @@ sub compute {
 		my $n = read $fh, my $chunk, 64 * $bb;
 		die "read: $!\n" unless defined $n;
 		$carry .= $chunk if $n;
-		# pune blokove odmah, a na kraju i poslednji, krnji (bez neparnog bajta)
+		# full blocks right away, and at the end the last, partial one (without an odd byte)
 		my $take = $n ? int(length($carry) / $bb) * $bb : length($carry) - (length($carry) % 2);
 		if ($take > 0) {
 			my $data = substr($carry, 0, $take, '');
@@ -67,7 +67,7 @@ sub compute {
 
 sub _scale { my $v = int($_[0] * 1000 / 32768 + 0.5); return $v > 1000 ? 1000 : $v }
 
-# write_file($path, $wave): atomski (tmp + rename)
+# write_file($path, $wave): atomic (tmp + rename)
 sub write_file {
 	my ($path, $w) = @_;
 	my $tmp = "$path.tmp";
@@ -78,7 +78,7 @@ sub write_file {
 	return 1;
 }
 
-# read_file($path) -> { points, peak, rms } ili undef
+# read_file($path) -> { points, peak, rms } or undef
 sub read_file {
 	my ($path) = @_;
 	open my $fh, '<:raw', $path or return undef;
@@ -91,7 +91,7 @@ sub read_file {
 	return { points => scalar @{ $w->{peak} }, peak => $w->{peak}, rms => $w->{rms} };
 }
 
-# Pomocni proces: argument <izlaz.json>, PCM na stdin-u.
+# Helper process: argument <output.json>, PCM on stdin.
 sub main {
 	my ($out) = @ARGV;
 	die "usage: Wave::main -- <output.json>\n" unless defined $out;

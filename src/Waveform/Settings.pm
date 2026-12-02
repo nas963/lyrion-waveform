@@ -1,7 +1,7 @@
 package Plugins::Waveform::Settings;
 
-# Podesavanja: skeniranje biblioteke u pozadini (ukljuceno/iskljuceno), broj istovremenih poslova, stanje,
-# brisanje svih talasa.
+# Settings: background library scan (on/off), number of tracks at the same time, status,
+# delete all waveforms, failed tracks.
 
 use strict;
 use warnings;
@@ -50,7 +50,7 @@ sub handler {
 		Plugins::Waveform::Plugin::retry_failed() if $params->{retryFailed} && !$params->{clearAll};
 	}
 
-	# posle cuvanja (SUPER::handler upisuje prefs) vazi novi broj poslova
+	# after saving (SUPER::handler writes the prefs) the new number of jobs applies
 	my $body = $class->SUPER::handler($client, $params, @rest);
 	Plugins::Waveform::Plugin::set_jobs() if $params->{saveSettings};
 	return $body;

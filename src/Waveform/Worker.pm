@@ -1,25 +1,25 @@
 package Plugins::Waveform::Worker;
 
-# Red za racunanje talasa (i dinamickog opsega): do `jobs` procesa u isto vreme (podesavanje, po jedan na
-# jezgro), niskog prioriteta.
-#   - prednost: pesma koja upravo krece i sledeca u plejlisti (want), da talas bude tu odmah;
-#   - u pozadini: cela biblioteka (library), po id-u, prvo PCM formati pa DSD (sporiji za dekodovanje).
-# Cist Perl; LMS stvari (procesi, tajmeri, upiti nad bibliotekom) se ubacuju spolja, pa se testira bez LMS-a.
+# Queue for computing waveforms (and the dynamic range): up to `jobs` processes at the same time (setting,
+# one per core), at low priority.
+#   - first: the track that is starting and the next one in the playlist (want), so the waveform is there at once;
+#   - in the background: the whole library (library), by id, PCM formats first, then DSD (slower to decode).
+# Plain Perl; the LMS parts (processes, timers, library queries) are passed in, so it is tested without LMS.
 #
 # Worker->new(
 #   store   => Plugins::Waveform::Store,
-#   spawn   => sub(cmd => $sh_komanda, out => $izlaz, on_exit => sub($status[, $stderr])) -> objekat sa ->kill,
-#   command => sub($item, $izlaz_json) -> sh komanda,
-#   tmpdir  => folder za privremene izlaze,
-#   library => sub($pass, $posle_id, $koliko) -> [ $item | { id, skip => 1 }, ... ] po id-u, prazno kad pass nema vise,
-#   timer   => sub($sekundi, $cb) -> $h,  cancel_timer => sub($h),
-#   on_ready => sub($url) (talas upisan), paused => sub -> 1 dok LMS skenira biblioteku, scan => 0|1,
+#   spawn   => sub(cmd => $sh_command, out => $output, on_exit => sub($status[, $stderr])) -> object with ->kill,
+#   command => sub($item, $output_json) -> sh command,
+#   tmpdir  => folder for temporary output,
+#   library => sub($pass, $after_id, $count) -> [ $item | { id, skip => 1 }, ... ] by id, empty when the pass has no more,
+#   timer   => sub($seconds, $cb) -> $h,  cancel_timer => sub($h),
+#   on_ready => sub($url) (waveform stored), paused => sub -> 1 while LMS scans the library, scan => 0|1,
 #   on_fail => sub($item, $error, $in_row) (a track failed), on_halt => sub($in_row, $error)
 #              (FAIL_STOP failures in a row: the background scan pauses until a track succeeds, the next
 #              library rescan, or the scan is switched off and on),
-#   jobs => broj istovremenih poslova (1..MAX_JOBS))
-# Posao je gotov kad je napisan $izlaz (talas); dinamicki opseg je u "$izlaz.dr" (DR::read_file), ako
-# je izmeren; ide u bazu uz talas ($w->{dr}).
+#   jobs => number of jobs at the same time (1..MAX_JOBS))
+# A job is done when $output (the waveform) is written; the dynamic range is in "$output.dr" (DR::read_file),
+# when it was measured; it goes into the database with the waveform ($w->{dr}).
 # $item = { url, file, mtime, size[, start, end, id] }
 
 use strict;
@@ -29,11 +29,11 @@ use Plugins::Waveform::DR;
 use Plugins::Waveform::Wave;
 
 use constant PASSES  => 2;      # 0: PCM, 1: DSD
-use constant BATCH   => 500;    # pesama po upitu nad bibliotekom
-use constant BATCHES => 20;     # najvise upita u jednom koraku (posle toga tajmer, da LMS ne stoji)
-use constant GAP     => 0.5;    # s izmedju dva pozadinska posla
-use constant PAUSE   => 30;     # s, ponovna provera dok LMS skenira
-use constant TIMEOUT => 900;    # s, zaglavljen posao (mrezni disk) se prekida
+use constant BATCH   => 500;    # tracks per library query
+use constant BATCHES => 20;     # at most this many queries in one step (then a timer, so LMS does not stall)
+use constant GAP     => 0.5;    # s between two background jobs
+use constant PAUSE   => 30;     # s, check again while LMS scans
+use constant TIMEOUT => 900;    # s, a stuck job (network disk) is killed
 use constant MAX_JOBS => 16;
 use constant FAIL_STOP => 20;   # failures in a row after which the background scan pauses
 
@@ -54,8 +54,8 @@ sub _running { my ($self, $url) = @_; return scalar grep { $_->{item}{url} eq $u
 
 sub _free { my ($self) = @_; return $self->{jobs} - @{ $self->{run} } }
 
-# want($item): talas ove pesme sto pre (ispred pozadinskog skeniranja). Vraca 1 ako je talas vec tu
-# ili se upravo racuna, 0 za neispravan zahtev, 2 ako je stavljen u red.
+# want($item): this track's waveform as soon as possible (ahead of the background scan). Returns 1 if the
+# waveform is already there or being computed, 0 for a bad request, 2 if it was queued.
 sub want {
 	my ($self, $item) = @_;
 	return 0 unless ref $item eq 'HASH' && defined $item->{url} && defined $item->{file};
@@ -63,8 +63,8 @@ sub want {
 	return 1 if $self->{store}->fresh($item->{url}, $item->{mtime}, $item->{size}, $self->_now);
 	@{ $self->{prio} } = ($item, grep { $_->{url} ne $item->{url} } @{ $self->{prio} });
 	splice @{ $self->{prio} }, 20 if @{ $self->{prio} } > 20;
-	# nema slobodnog mesta: pozadinski posao (DSD ume da traje i pola minuta) ustupa mesto i vraca se na
-	# pocetak reda; prekida se onoliko pozadinskih poslova koliko pesama ceka
+	# no free slot: a background job (DSD can take half a minute) gives way and goes back to the front of the
+	# queue; as many background jobs are stopped as there are tracks waiting
 	if ($self->_free <= 0) {
 		my $need = @{ $self->{prio} } - scalar grep { $_->{preempted} } @{ $self->{run} };
 		for my $j (reverse @{ $self->{run} }) {
@@ -76,7 +76,7 @@ sub want {
 		}
 		return 2;
 	}
-	$self->_cancel('pump_timer');    # ne ceka GAP ni pauzu za LMS skeniranje
+	$self->_cancel('pump_timer');    # does not wait for GAP or the pause during an LMS scan
 	$self->_kick;
 	return 2;
 }
@@ -91,8 +91,8 @@ sub set_scan {
 	return;
 }
 
-# set_jobs($n): broj istovremenih poslova; nova mesta se popunjavaju odmah, a kad ih je manje, poslovi
-# koji vec rade se zavrsavaju
+# set_jobs($n): number of jobs at the same time; new slots are filled at once, and when there are fewer,
+# the jobs already running finish
 sub set_jobs {
 	my ($self, $n) = @_;
 	$self->{jobs} = _jobs($n);
@@ -100,7 +100,7 @@ sub set_jobs {
 	return;
 }
 
-# rescan(): biblioteka se promenila (LMS je zavrsio skeniranje): pozadinski prolaz ispocetka
+# rescan(): the library changed (LMS finished a scan): the background pass starts from the beginning
 sub rescan {
 	my ($self) = @_;
 	@$self{qw(pass cursor scan_done fails_row halted)} = (0, 0, 0, 0, 0);
@@ -170,13 +170,13 @@ sub _next_bg {
 			next;
 		}
 		$self->{cursor} = $rows->[-1]{id};
-		push @{ $self->{bg} }, grep { !$_->{skip} } @$rows;    # skip: red bez upotrebljivog url-a, samo pomera kursor
+		push @{ $self->{bg} }, grep { !$_->{skip} } @$rows;    # skip: a row without a usable url, only moves the cursor
 	}
 	return undef;
 }
 
-# popunjava slobodna mesta: prvo pesme koje sviraju (sve odmah), pa pozadinsko skeniranje (jedan novi
-# pozadinski posao po koraku, sa GAP izmedju, da LMS ne dobije sve odjednom)
+# fills the free slots: first the tracks that are playing (all at once), then the background scan (one new
+# background job per step, with GAP between, so LMS does not get everything at once)
 sub _pump {
 	my ($self) = @_;
 	while ($self->_free > 0) {
@@ -198,7 +198,7 @@ sub _pump {
 		}
 		$item = $self->_next_bg;
 		if (!$item) {
-			$self->_kick(0.01) unless $self->{scan_done};    # sve u ovim upitima vec obradjeno: dalje
+			$self->_kick(0.01) unless $self->{scan_done};    # everything in these queries already done: go on
 			return;
 		}
 		$self->_start($item, 1);
