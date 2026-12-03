@@ -145,6 +145,7 @@ sub initPlugin {
 		on_fail      => \&_on_fail,
 		on_halt      => \&_on_halt,
 		paused       => sub { Slim::Music::Import->stillScanning ? 1 : 0 },
+		on_scan_done => \&_prune,
 	);
 
 	Slim::Control::Request::addDispatch([ 'waveform', 'get' ],    [ 0, 1, 1, \&_cli_get ]);
@@ -262,6 +263,21 @@ sub _library {
 		Plugins::Waveform::Command::item(url => $_->{url}, mtime => $_->{timestamp}, size => $_->{filesize},
 			id => $_->{id}, type => $_->{content_type}, bits => $_->{samplesize}) || { id => $_->{id}, skip => 1 }
 	} @$rows ];
+}
+
+# _prune(): after a full background scan, deletes the rows of local files that are no longer in the library, so
+# "done" is not larger than the library total (a track removed and added again under a new name, forum #27)
+sub _prune {
+	return if !$STORE || Slim::Music::Import->stillScanning;
+	my $urls = eval { Slim::Schema->dbh->selectcol_arrayref('SELECT url FROM tracks WHERE remote = 0 AND audio = 1') };
+	return unless $urls && @$urls;
+	my %lib;
+	@lib{@$urls} = ();
+	undef $urls;
+	my $n = eval { $STORE->prune(\%lib) } // 0;
+	if ($n > 0) { $log->info("removed $n waveforms of files that are no longer in the library") }
+	elsif ($n < 0) { $log->warn('many waveforms belong to files that are not in the library; they are kept (is a music disk missing?)') }
+	return;
 }
 
 sub library_total {

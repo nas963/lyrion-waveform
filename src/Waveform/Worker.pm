@@ -166,7 +166,10 @@ sub _next_bg {
 		my $rows = $self->{library}->($self->{pass}, $self->{cursor}, BATCH) || [];
 		if (!@$rows) {
 			$self->{cursor} = 0;
-			$self->{scan_done} = 1 if ++$self->{pass} >= PASSES;
+			if (++$self->{pass} >= PASSES) {
+				$self->{scan_done} = 1;
+				$self->{on_scan_done}->() if $self->{on_scan_done};    # Plugin: prune rows of files that left the library
+			}
 			next;
 		}
 		$self->{cursor} = $rows->[-1]{id};

@@ -32,9 +32,10 @@ my $library = sub { my ($pass, $after, $n) = @_; return [ grep { $_->{id} > $aft
 
 my $store = FakeStore->new;
 my $paused = 0;
+my $SCAN_DONE = 0;
 my $w = Plugins::Waveform::Worker->new(store => $store, tmpdir => $tmp, spawn => $spawn, timer => $timer, cancel_timer => $cancel,
 	command => sub { "CMD $_[0]{file} OUT=$_[1]" }, library => $library, on_ready => sub { push @READY, @_ },
-	paused => sub { $paused }, scan => 1);
+	paused => sub { $paused }, scan => 1, on_scan_done => sub { $SCAN_DONE++ });
 
 $store->put('file:///m/2.flac', 1, 2, {});    # already done
 $w->rescan;
@@ -70,6 +71,7 @@ finish($SP[5], 1);
 run_timers();
 is scalar @SP, 6, 'nothing more';
 ok $w->status->{scan_done}, 'scan done';
+is $SCAN_DONE, 1, 'on_scan_done called once at the end of the scan';
 
 # a new track in the library after an LMS scan
 push @{ $LIB{0} }, it(7);

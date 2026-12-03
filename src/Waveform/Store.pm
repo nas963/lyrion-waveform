@@ -139,11 +139,34 @@ sub parse_wave {
 }
 
 # counts -> { ok, failed, dr (waveforms with a measured DR), drv (waveforms that went through the DR measurement) }
+# Only local files are counted (file: urls), so the numbers compare with the library total; waveforms of streams
+# (recorded by VU Meter) are kept but not counted.
 sub counts {
 	my ($s) = @_;
 	my ($ok, $bad, $dr, $drv) = $s->{dbh}->selectrow_array('SELECT COALESCE(SUM(ok = 1), 0), COALESCE(SUM(ok = 0), 0),'
-		. ' COALESCE(SUM(ok = 1 AND dr IS NOT NULL), 0), COALESCE(SUM(ok = 1 AND drv >= ?), 0) FROM waves', undef, DR_VERSION);
+		. ' COALESCE(SUM(ok = 1 AND dr IS NOT NULL), 0), COALESCE(SUM(ok = 1 AND drv >= ?), 0) FROM waves'
+		. " WHERE url LIKE 'file:%'", undef, DR_VERSION);
 	return { ok => $ok + 0, failed => $bad + 0, dr => $dr + 0, drv => $drv + 0 };
+}
+
+# prune(\%library_urls) -> number of rows deleted: waveforms and failures of local files that are no longer in
+# the library (a file that was removed, renamed or moved). Streams are left alone. Nothing is deleted when the
+# library looks empty or when more than PRUNE_MAX of the local rows would go (an unmounted disk, a library in the
+# middle of a rebuild): then it returns -1 and the rows stay until a later scan.
+use constant PRUNE_MAX => 0.2;
+
+sub prune {
+	my ($s, $lib) = @_;
+	return -1 unless $lib && %$lib;
+	my $urls = $s->{dbh}->selectcol_arrayref("SELECT url FROM waves WHERE url LIKE 'file:%'");
+	my @gone = grep { !exists $lib->{$_} } @$urls;
+	return 0 unless @gone;
+	return -1 if @gone > 10 && @gone > PRUNE_MAX * @$urls;
+	my $sth = $s->{dbh}->prepare('DELETE FROM waves WHERE url = ?');
+	$s->{dbh}->begin_work;
+	$sth->execute($_) for @gone;
+	$s->{dbh}->commit;
+	return scalar @gone;
 }
 
 # clear(): deletes all waveforms (settings: "compute again")

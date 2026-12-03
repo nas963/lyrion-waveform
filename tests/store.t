@@ -48,7 +48,7 @@ is Plugins::Waveform::Store::album_dr(11.46, 12.5, 9.4), 11, 'album: average of 
 is Plugins::Waveform::Store::album_dr(), undef, 'album without tracks';
 is_deeply $s->counts, { ok => 2, failed => 1, dr => 1, drv => 2 }, 'counts with DR';
 $s->put('qobuz://2.flac', 0, 0, { peak => [1], rms => [1] }, undef, drv => 0);
-is $s->counts->{drv}, 2, 'a stream has not been through the DR measurement';
+is $s->counts->{ok}, 2, 'a stream waveform is not counted (only local files)';
 
 $s->close;
 $s = Plugins::Waveform::Store->new("$d/w.db");
@@ -79,6 +79,26 @@ $s = Plugins::Waveform::Store->new("$d/w.db");
 ok $s->get($u), 'the new version stays';
 $s->clear;
 is_deeply $s->counts, { ok => 0, failed => 0, dr => 0, drv => 0 }, 'clear';
+
+# prune: local files that left the library go, streams stay; refused when too many would go
+{
+	my $p = Plugins::Waveform::Store->new("$d/p.db");
+	$p->put("file:///p/$_.flac", 1, 2, { peak => [1], rms => [1] }) for 1 .. 20;
+	$p->fail('file:///p/bad.flac', 1, 2, 1000);
+	$p->put('qobuz://9.flac', 0, 0, { peak => [1], rms => [1] });
+	my %lib = map { ("file:///p/$_.flac" => undef) } 1 .. 19;
+	is $p->prune(\%lib), 2, 'prune: a removed file and a failure of a removed file';
+	ok !$p->get('file:///p/20.flac'), 'prune: waveform gone';
+	ok $p->get('file:///p/1.flac'), 'prune: library track kept';
+	ok $p->get('qobuz://9.flac'), 'prune: stream kept';
+	is $p->counts->{ok}, 19, 'counts after prune';
+	is $p->prune(\%lib), 0, 'prune: nothing more';
+	is $p->prune({}), -1, 'prune: an empty library deletes nothing';
+	$p->put("file:///q/$_.flac", 1, 2, { peak => [1], rms => [1] }) for 1 .. 30;
+	is $p->prune(\%lib), -1, 'prune: refused when more than 20% would go';
+	is $p->counts->{ok}, 49, '...and everything stays';
+	$p->close;
+}
 
 # stream waveform (waveform put): input checks
 my $pw = Plugins::Waveform::Store::parse_wave(join(',', (500) x 400), join(',', (250) x 400));
