@@ -34,6 +34,11 @@ sub new {
 	$dbh->do('ALTER TABLE waves ADD COLUMN dr_peak REAL') unless $col{dr_peak};
 	$dbh->do('ALTER TABLE waves ADD COLUMN drv INTEGER NOT NULL DEFAULT 0') unless $col{drv};
 	$dbh->do('ALTER TABLE waves ADD COLUMN error TEXT') unless $col{error};    # 0.6.5: why a track failed
+	# 0.6.10: the settings page counts and lists failures on every load. Without these indexes both queries
+	# read the whole table with the waveform blobs (hundreds of MB on a large library), from disk when the
+	# page cache is busy. waves_stat covers counts(), waves_fail covers failures().
+	$dbh->do('CREATE INDEX IF NOT EXISTS waves_stat ON waves (ok, drv, dr, url)');
+	$dbh->do('CREATE INDEX IF NOT EXISTS waves_fail ON waves (ok, updated)');
 	my ($v) = $dbh->selectrow_array('PRAGMA user_version');
 	if (($v // 0) < VERSION) {
 		$dbh->do('DELETE FROM waves');

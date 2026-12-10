@@ -23,6 +23,17 @@ ok $s->fresh('file:///m/x.dsf', 1, 2, 1000 + 3600), 'a failure is not retried at
 ok !$s->fresh('file:///m/x.dsf', 1, 2, 1000 + 8 * 86400), 'again after 7 days';
 is_deeply $s->counts, { ok => 1, failed => 1, dr => 0, drv => 1 }, 'counts';
 
+# the settings page queries use indexes, not the table with the blobs
+{
+	my $plan = sub { join ' ', map { $_->[-1] } @{ $s->{dbh}->selectall_arrayref("EXPLAIN QUERY PLAN $_[0]", undef, @_[1 .. $#_]) } };
+	like $plan->("SELECT COALESCE(SUM(ok = 1), 0), COALESCE(SUM(ok = 0), 0), COALESCE(SUM(ok = 1 AND dr IS NOT NULL), 0),"
+		. " COALESCE(SUM(ok = 1 AND drv >= ?), 0) FROM waves WHERE url LIKE 'file:%'", 1),
+		qr/COVERING INDEX waves_stat/, 'counts: covering index';
+	like $plan->('SELECT url, error, updated FROM waves WHERE ok = 0 ORDER BY updated DESC, url LIMIT ?', 100),
+		qr/INDEX waves_fail/, 'failures: index';
+	ok Plugins::Waveform::Store->new("$d/w.db"), 'opening again (indexes exist)';
+}
+
 # failure reasons for the settings page
 $s->fail('file:///m/y.wv', 1, 2, 2000, "wvunpack: not compatible\n" . ('x' x 600));
 my $f = $s->failures;
