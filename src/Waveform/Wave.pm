@@ -95,7 +95,7 @@ sub read_file {
 sub main {
 	my ($out) = @ARGV;
 	die "usage: Wave::main -- <output.json>\n" unless defined $out;
-	my $w = compute(\*STDIN) or die "no audio\n";
+	my $w = compute(\*STDIN) or die "no audio decoded (is the file damaged?)\n";
 	write_file($out, $w);
 	exit 0;
 }

@@ -101,7 +101,8 @@ sub initPlugin {
 	$log->info($PYTHON ? "dynamic range: $PYTHON (numpy)" : 'dynamic range: Perl (no python3 with numpy, slower)');
 
 	my @nice = ('nice', '-n', '15');
-	push @nice, 'ionice', '-c3' if Slim::Utils::Misc::findbin('ionice') || -x '/usr/bin/ionice';
+	if (my $ionice = _ionice()) { push @nice, $ionice, '-c3' }
+	else { $log->info('ionice is missing or does not work here: only nice is used') }
 	my $perl = defined $^X && -x $^X ? $^X : '/usr/bin/perl';
 
 	# Windows: fork there is a thread inside the server process, and there is no /bin/sh, so nothing is computed
@@ -203,6 +204,16 @@ sub jobs {
 
 sub set_jobs { $WORKER->set_jobs(jobs()) if $WORKER }
 
+# ionice, when it works: some kernels (piCorePlayer 8.2) have no ioprio_set, and then every command under it fails
+sub _ionice {
+	my %seen;
+	for my $f (grep { $_ && -x $_ && !$seen{$_}++ } Slim::Utils::Misc::findbin('ionice'), '/usr/bin/ionice') {
+		my $out = eval { `'$f' -c3 echo ionice-ok 2>/dev/null` } // '';
+		return $f if $out =~ /ionice-ok/;
+	}
+	return undef;
+}
+
 # flac 1.4 or newer (reads 32-bit FLAC; the one in LMS Bin is older), or undef
 sub _flac14 {
 	my %seen;
@@ -227,12 +238,13 @@ sub _numpy_python {
 
 sub _timer {
 	my ($secs, $cb) = @_;
-	my $h;
-	$h = Slim::Utils::Timers::setTimer(undef, Time::HiRes::time() + $secs, sub {
-		delete $TIMERS{$h};
+	my $key;    # the callback keeps only the key: with the timer itself in it, the two hold each other and are never freed
+	my $h = Slim::Utils::Timers::setTimer(undef, Time::HiRes::time() + $secs, sub {
+		delete $TIMERS{$key};
 		$cb->();
 	});
-	$TIMERS{$h} = $h;
+	$key = "$h";
+	$TIMERS{$key} = $h;
 	return $h;
 }
 

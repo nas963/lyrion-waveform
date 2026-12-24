@@ -34,6 +34,8 @@ use constant BATCHES => 20;     # at most this many queries in one step (then a 
 use constant GAP     => 0.5;    # s between two background jobs
 use constant PAUSE   => 30;     # s, check again while LMS scans
 use constant TIMEOUT => 900;    # s, a stuck job (network disk) is killed
+use constant DSD_RATE => 250_000;    # bytes/s, added to TIMEOUT for DSD: a 30 min DSD64 track (1.3 GB) takes more
+                                     # than 15 min on an i5 with two jobs, and a Raspberry Pi is several times slower
 use constant MAX_JOBS => 16;
 use constant FAIL_STOP => 20;   # failures in a row after which the background scan pauses
 
@@ -51,6 +53,12 @@ sub _now { $_[0]{now} ? $_[0]{now}->() : time }
 sub _jobs { my $n = int($_[0] // 1); return $n < 1 ? 1 : $n > MAX_JOBS ? MAX_JOBS : $n }
 
 sub _running { my ($self, $url) = @_; return scalar grep { $_->{item}{url} eq $url } @{ $self->{run} } }
+
+# _timeout($item) -> s: PCM takes seconds to a few minutes; the time DSD needs grows with the size of the file
+sub _timeout {
+	my ($it) = @_;
+	return TIMEOUT + (($it->{type} // '') =~ /\Ad[sf]f\z/ ? int(($it->{size} || 0) / DSD_RATE) : 0);
+}
 
 sub _free { my ($self) = @_; return $self->{jobs} - @{ $self->{run} } }
 
@@ -226,7 +234,7 @@ sub _start {
 		return;
 	}
 	$job->{proc} = $proc;
-	$job->{timeout} = $self->{timer}->(TIMEOUT, sub {
+	$job->{timeout} = $self->{timer}->(_timeout($item), sub {
 		delete $job->{timeout};
 		return unless grep { $_ == $job } @{ $self->{run} };
 		$job->{timed_out} = 1;
@@ -279,7 +287,7 @@ sub _on_exit {
 		$self->{halted} = 0;    # a track succeeded: the cause is gone, the scan continues
 	}
 	else {
-		$err = 'timed out after ' . TIMEOUT . ' s' if $job->{timed_out};
+		$err = 'timed out after ' . _timeout($it) . ' s' if $job->{timed_out};
 		$err = "exit status $status" unless defined $err && $err =~ /\S/;
 		$self->_failed($it, $err);
 	}

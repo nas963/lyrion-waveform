@@ -226,4 +226,23 @@ is $w->want({ url => 'x' }), 0, 'bad request';
 	$w3->stop;
 }
 
+# DSD gets more time, by the size of the file (30 min and longer SACD tracks did not finish in 15 min)
+{
+	my $t = \&Plugins::Waveform::Worker::_timeout;
+	is $t->(it(1, type => 'flc', size => 2_000_000_000)), 900, 'PCM: fixed limit';
+	is $t->(it(1, type => 'dsf', size => 1_357_758_745)), 900 + 5431, 'DSD: longer for a large file';
+	is $t->(it(1, type => 'dff', size => 0)), 900, 'DSD of unknown size';
+	@T = @SP = ();
+	my $dw = Plugins::Waveform::Worker->new(store => $store, tmpdir => $tmp, spawn => $spawn, timer => $timer, cancel_timer => $cancel,
+		command => sub { "CMD $_[0]{file} OUT=$_[1]" }, library => sub { [] }, scan => 0);
+	$dw->want(it(500, type => 'dsf', size => 500_000_000));
+	run_timers_once();
+	my ($to) = grep { $_->{s} == 2900 } @T;
+	ok $to, 'the job runs with the longer limit';
+	$to->{cb}->();
+	ok $SP[0]{killed}, 'and is stopped after it';
+	finish($SP[0], 0);
+	is $store->{err}{'file:///m/500.flac'}, 'timed out after 2900 s', 'the error names the real limit';
+}
+
 done_testing;
