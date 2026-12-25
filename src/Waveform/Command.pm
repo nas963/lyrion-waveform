@@ -15,6 +15,8 @@ package Plugins::Waveform::Command;
 use strict;
 use warnings;
 
+use Errno ();    # %!
+
 use Plugins::Waveform::Wave;
 
 use constant LOWPASS => 10000;
@@ -57,6 +59,29 @@ sub parse_url {
 		$it->{end} = $e + 0 if defined $e && $e > $s;
 	}
 	return $it;
+}
+
+# gone($file, @music_folders) -> 1 only when the file is certainly deleted: it does not exist, and the music folder
+# it was in is there and not empty (an unmounted disk leaves a missing or empty folder). Any other error
+# (permissions, network) or a file outside the music folders -> 0.
+sub gone {
+	my ($file, @dirs) = @_;
+	return 0 unless defined $file && length $file;
+	# urls from the database can carry the utf8 flag; Perl would then look for a different (double encoded) name
+	utf8::encode($file) unless utf8::downgrade($file, 1);
+	return 0 if lstat $file or !$!{ENOENT};
+	for my $d (@dirs) {
+		next unless defined $d && length $d;
+		(my $dir = $d) =~ s{/+\z}{};
+		utf8::encode($dir) if utf8::is_utf8($dir);
+		next unless index($file, "$dir/") == 0;
+		opendir my $dh, "$dir/" or return 0;
+		my $some = 0;
+		while (defined(my $e = readdir $dh)) { if ($e ne '.' && $e ne '..') { $some = 1; last } }
+		closedir $dh;
+		return $some;
+	}
+	return 0;
 }
 
 # item(url => ..., mtime => ..., size => ...[, id => ..., type => ..., bits => sample size]) -> $item or undef

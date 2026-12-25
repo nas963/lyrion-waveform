@@ -146,7 +146,8 @@ sub initPlugin {
 		on_fail      => \&_on_fail,
 		on_halt      => \&_on_halt,
 		paused       => sub { Slim::Music::Import->stillScanning ? 1 : 0 },
-		on_scan_done => \&_prune,
+		on_scan_done => sub { _prune(); _forget_gone() },
+		gone         => \&_gone,
 	);
 
 	Slim::Control::Request::addDispatch([ 'waveform', 'get' ],    [ 0, 1, 1, \&_cli_get ]);
@@ -289,6 +290,31 @@ sub _prune {
 	my $n = eval { $STORE->prune(\%lib) } // 0;
 	if ($n > 0) { $log->info("removed $n waveforms of files that are no longer in the library") }
 	elsif ($n < 0) { $log->warn('many waveforms belong to files that are not in the library; they are kept (is a music disk missing?)') }
+	return;
+}
+
+# _gone($item) -> 1 when the file of this track is deleted
+sub _gone {
+	my ($it) = @_;
+	my $gone = Plugins::Waveform::Command::gone($it->{file}, @{ Slim::Utils::Misc::getMediaDirs('audio') || [] });
+	$log->info("the file is deleted, skipped: $it->{file}") if $gone;
+	return $gone;
+}
+
+# _forget_gone(): drops the failures of deleted files (at most GONE_MAX files are looked at in one go), also when
+# the library still lists them
+use constant GONE_MAX => 500;
+
+sub _forget_gone {
+	return unless $STORE;
+	my (%gone, $n);
+	for my $f (@{ $STORE->failures(GONE_MAX) }) {
+		next if ($f->{error} // '') =~ /\Atimed out/;    # maybe a disk that hangs
+		my $it = Plugins::Waveform::Command::parse_url($f->{url}) or next;
+		$gone{ $it->{file} } //= _gone($it);    # the parts of a cue sheet share one file
+		$n += $STORE->forget_failure($f->{url}) if $gone{ $it->{file} };
+	}
+	$log->info("removed $n failures of deleted files") if $n;
 	return;
 }
 
@@ -482,6 +508,9 @@ sub _on_newsong {
 	}
 }
 
-sub _on_rescan { $WORKER->rescan if $WORKER }
+sub _on_rescan {
+	_forget_gone();    # here too: with the background scan off there is no on_scan_done
+	$WORKER->rescan if $WORKER;
+}
 
 1;

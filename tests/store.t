@@ -111,6 +111,17 @@ is_deeply $s->counts, { ok => 0, failed => 0, dr => 0, drv => 0 }, 'clear';
 	$p->close;
 }
 
+# forget_failure: only a failure goes, a waveform stays
+{
+	my $p = Plugins::Waveform::Store->new("$d/g.db");
+	$p->fail('file:///g/bad.flac', 1, 2, 1000);
+	$p->put('file:///g/ok.flac', 1, 2, { peak => [1], rms => [1] });
+	is $p->forget_failure('file:///g/bad.flac'), 1, 'forget_failure: failure removed';
+	is $p->forget_failure('file:///g/ok.flac'), 0, 'forget_failure: a waveform stays';
+	is_deeply [ @{ $p->counts }{qw(ok failed)} ], [ 1, 0 ], 'counts after forget_failure';
+	$p->close;
+}
+
 # stream waveform (waveform put): input checks
 my $pw = Plugins::Waveform::Store::parse_wave(join(',', (500) x 400), join(',', (250) x 400));
 is $pw->{points}, 400, 'parse_wave: 400 points';

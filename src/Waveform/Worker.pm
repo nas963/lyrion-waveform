@@ -17,6 +17,7 @@ package Plugins::Waveform::Worker;
 #   on_fail => sub($item, $error, $in_row) (a track failed), on_halt => sub($in_row, $error)
 #              (FAIL_STOP failures in a row: the background scan pauses until a track succeeds, the next
 #              library rescan, or the scan is switched off and on),
+#   gone => sub($item) -> 1 when the file is deleted (LMS lists it until its next library scan): not a failure,
 #   jobs => number of jobs at the same time (1..MAX_JOBS))
 # A job is done when $output (the waveform) is written; the dynamic range is in "$output.dr" (DR::read_file),
 # when it was measured; it goes into the database with the waveform ($w->{dr}).
@@ -289,7 +290,9 @@ sub _on_exit {
 	else {
 		$err = 'timed out after ' . _timeout($it) . ' s' if $job->{timed_out};
 		$err = "exit status $status" unless defined $err && $err =~ /\S/;
-		$self->_failed($it, $err);
+		# a deleted file is not kept as a failure. Not asked after a timeout: a network disk that hangs would stop LMS
+		if (!$job->{timed_out} && $self->{gone} && $self->{gone}->($it)) { $self->{store}->forget_failure($it->{url}) }
+		else { $self->_failed($it, $err) }
 	}
 	$self->_kick(@{ $self->{prio} } ? 0 : GAP);
 	return;

@@ -124,6 +124,9 @@ sub failures {
 		{ Slice => {} }, $limit // 100);
 }
 
+# forget_failure($url) -> 1 if there was a failure of this track (its file is deleted); a waveform stays
+sub forget_failure { return $_[0]{dbh}->do('DELETE FROM waves WHERE url = ? AND ok = 0', undef, $_[1]) + 0 }
+
 # retry_failed() -> number of failures forgotten, so the scan tries those tracks again
 sub retry_failed { return $_[0]{dbh}->do('DELETE FROM waves WHERE ok = 0') + 0 }
 

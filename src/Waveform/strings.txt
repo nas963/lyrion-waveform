@@ -91,8 +91,8 @@ PLUGIN_WAVEFORM_FAILED_LIST
 	SR	Neuspele pesme
 
 PLUGIN_WAVEFORM_FAILED_LIST_DESC
-	EN	Tracks whose waveform could not be computed, with the error from sox or the decoder. A failed track is tried again after a week, or when its file changes. To try them all now, tick the box and save.
-	SR	Pesme čiji talas nije mogao da se izračuna, sa greškom koju je dao sox ili dekoder. Neuspela pesma se ponovo pokušava posle nedelju dana, ili kad se njen fajl promeni. Da se sve pokušaju odmah, označite polje i sačuvajte.
+	EN	Tracks whose waveform could not be computed, with the error from sox or the decoder. A failed track is tried again after a week, or when its file changes. Tracks whose file was deleted are removed from this list. To try them all now, tick the box and save.
+	SR	Pesme čiji talas nije mogao da se izračuna, sa greškom koju je dao sox ili dekoder. Neuspela pesma se ponovo pokušava posle nedelju dana, ili kad se njen fajl promeni. Pesme čiji je fajl obrisan uklanjaju se sa ovog spiska. Da se sve pokušaju odmah, označite polje i sačuvajte.
 
 PLUGIN_WAVEFORM_FAILED_TRACKS
 	EN	failed tracks

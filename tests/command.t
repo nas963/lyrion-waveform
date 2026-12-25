@@ -83,4 +83,23 @@ is $cmd, q{'nice' '-n' '15' '/b/sox' '-V1' '-D' '-t' 'flac' '/m/it'\''s.flac' '-
 	. q{ | 'nice' '-n' '15' '/usr/bin/perl' '-I' '/p' '-MPlugins::Waveform::Wave' '-e' 'Plugins::Waveform::Wave::main()' '--' '/t/o.json'}, 'command';
 unlike $C->can('build')->(item => { file => '/m/a.flac' }, out => 'o', sox => 's', perl => 'p', root => 'r'), qr/trim/, 'no trim';
 
+# gone: a deleted file, but not an unmounted disk or a file outside the music folders
+{
+	my $gone = $C->can('gone');
+	my $dir = File::Temp::tempdir(CLEANUP => 1);
+	mkdir "$dir/$_" for 'music', 'empty';
+	my $name = "$dir/music/\xc5\xbd.flac";    # UTF-8 bytes
+	for my $f ("$dir/music/a.flac", $name) { open my $fh, '>', $f or die; close $fh }
+	my @dirs = ("$dir/empty", "$dir/music/", "$dir/off");
+	is $gone->("$dir/music/a.flac", @dirs), 0, 'gone: the file is there';
+	is $gone->("$dir/music/x/b.flac", @dirs), 1, 'gone: deleted with its folder';
+	is $gone->("$dir/empty/b.flac", @dirs), 0, 'gone: empty music folder (not mounted)';
+	is $gone->("$dir/off/b.flac", @dirs), 0, 'gone: no music folder';
+	is $gone->("$dir/other/b.flac", @dirs), 0, 'gone: outside the music folders';
+	is $gone->("$dir/music/a.flac/b.flac", @dirs), 0, 'gone: another error';
+	is $gone->(undef, @dirs), 0, 'gone: no file';
+	utf8::upgrade(my $flagged = $name);
+	is $gone->($flagged, @dirs), 0, 'gone: accented name with the utf8 flag is there';
+}
+
 done_testing;
