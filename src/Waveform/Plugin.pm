@@ -158,12 +158,15 @@ sub initPlugin {
 	Slim::Control::Request::subscribe(\&_on_newsong, [ ['playlist'], ['newsong'] ]);
 	Slim::Control::Request::subscribe(\&_on_rescan,  [ ['rescan'], ['done'] ]);
 
-	# Material Skin: the waveform in place of the progress bar (a block in <prefs>/material-skin/custom.js loads our script)
-	my $mdir = File::Spec->catdir(Slim::Utils::Prefs::dir(), 'material-skin');
-	eval { Plugins::Waveform::MaterialBridge::install($mdir); 1 } or $log->error("Material Skin block not installed: $@");
-
 	# the first step only once LMS has settled after the start
 	_timer(30, sub { $WORKER->rescan if $WORKER });
+}
+
+# Material Skin: the waveform in place of the progress bar
+sub postinitPlugin {
+	my $mdir = File::Spec->catdir(Slim::Utils::Prefs::dir(), 'material-skin');
+	eval { Plugins::Waveform::MaterialBridge::load($mdir); 1 } or $log->error("Material Skin script not set up: $@");
+	return;
 }
 
 sub shutdownPlugin {
@@ -268,13 +271,13 @@ sub _library {
 	my @types = _types($pass);
 	my $rows = eval {
 		Slim::Schema->dbh->selectall_arrayref(
-			'SELECT id, url, timestamp, filesize, content_type, samplesize FROM tracks WHERE remote = 0 AND audio = 1 AND id > ? AND content_type IN ('
+			'SELECT id, url, timestamp, filesize, content_type, samplesize, samplerate FROM tracks WHERE remote = 0 AND audio = 1 AND id > ? AND content_type IN ('
 			. join(',', ('?') x @types) . ') ORDER BY id LIMIT ?', { Slice => {} }, $after, @types, $limit);
 	};
 	if (!$rows) { $log->warn("library query: $@") if $@; return [] }
 	return [ map {
 		Plugins::Waveform::Command::item(url => $_->{url}, mtime => $_->{timestamp}, size => $_->{filesize},
-			id => $_->{id}, type => $_->{content_type}, bits => $_->{samplesize}) || { id => $_->{id}, skip => 1 }
+			id => $_->{id}, type => $_->{content_type}, bits => $_->{samplesize}, rate => $_->{samplerate}) || { id => $_->{id}, skip => 1 }
 	} @$rows ];
 }
 
@@ -332,12 +335,12 @@ sub _item_for_url {
 	my ($url) = @_;
 	return undef unless defined $url && $url =~ m{^file://};
 	my $r = eval {
-		Slim::Schema->dbh->selectrow_hashref('SELECT id, url, timestamp, filesize, content_type, samplesize, remote FROM tracks WHERE url = ?', undef, $url);
+		Slim::Schema->dbh->selectrow_hashref('SELECT id, url, timestamp, filesize, content_type, samplesize, samplerate, remote FROM tracks WHERE url = ?', undef, $url);
 	};
 	my $it;
 	if ($r && !$r->{remote}) {
 		$it = Plugins::Waveform::Command::item(url => $url, mtime => $r->{timestamp}, size => $r->{filesize}, type => $r->{content_type},
-			bits => $r->{samplesize});
+			bits => $r->{samplesize}, rate => $r->{samplerate});
 	}
 	elsif (my $p = Plugins::Waveform::Command::parse_url($url)) {
 		my @st = stat $p->{file} or return undef;

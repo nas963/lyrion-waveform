@@ -23,7 +23,7 @@ Settings (Settings > Plugins > Waveform) let you turn the scan on or off, choose
 
 [Cast Now Playing](https://github.com/nas963/lyrion-cast-nowplaying) 0.5+ draws the waveform in place of the progress bar on the TV; 0.7.2+ adds the DR value to the format line ("… flc • DR12").
 
-In Material Skin, the progress bar on the Now Playing page becomes the waveform (also for streamed tracks with a recorded waveform). The played part is in the theme color, and clicking or dragging still seeks. The plugin adds a small marked block to `<prefs>/material-skin/custom.js` that loads `/plugins/Waveform/material/waveform-material.js`. Blocks added by other plugins are left untouched. The thin bar at the bottom of the screen stays as it is. The DR value is added to the end of the format line ("FLAC … • DR12"), on the Now Playing page and in the bottom bar; hovering over it shows the album DR and the peak in dBFS.
+In Material Skin, the progress bar on the Now Playing page becomes the waveform (also for streamed tracks with a recorded waveform). The played part is in the theme color, and clicking or dragging still seeks. Material Skin 6.5.1 and newer loads the script from the plugin. For an older version the plugin adds a small marked block to `<prefs>/material-skin/custom.js`; the rest of that file is left untouched. The thin bar at the bottom of the screen stays as it is. The DR value is added to the end of the format line ("FLAC … • DR12"), on the Now Playing page and in the bottom bar; hovering over it shows the album DR and the peak in dBFS.
 
 JSON-RPC:
 

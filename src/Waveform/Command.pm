@@ -10,6 +10,7 @@ package Plugins::Waveform::Command;
 # by the LMS program (as in convert.conf): faad|mac|wvunpack ... | sox --ignore-length -t wav - ...
 # 32-bit FLAC: LMS's sox (libFLAC older than 1.4) loses sync on it, so it is decoded by the system flac
 # (1.4 or newer, found by the plugin): flac -d -c -s ... | sox --ignore-length -t wav - ...
+# alcx and mp4x, MP3 inside a .wav and tracks at 20 kHz or less: from WaveformTigo by Tigo (GPL-2.0).
 # Plain Perl, no Slim dependencies.
 
 use strict;
@@ -24,9 +25,10 @@ use constant DSD_RATE => 88200;    # DSD -> PCM for the dynamic range (and then 
 
 # LMS content_type -> pass (0: PCM, 1: DSD).
 our %TYPES = (flc => 0, mp3 => 0, wav => 0, aif => 0, ogg => 0, ops => 0, dsf => 1, dff => 1,
-	alc => 0, mp4 => 0, aac => 0, ape => 0, wvp => 0);
+	alc => 0, alcx => 0, mp4 => 0, mp4x => 0, aac => 0, ape => 0, wvp => 0);
 # types sox does not read: the program (from LMS Bin) that decodes them to WAV on stdout
-our %DECODER = (alc => 'faad', mp4 => 'faad', aac => 'faad', ape => 'mac', wvp => 'wvunpack');
+# alcx and mp4x: what LMS calls some ALAC and AAC files in MP4 (its convert.conf decodes them with faad, as alc and mp4)
+our %DECODER = (alc => 'faad', alcx => 'faad', mp4 => 'faad', mp4x => 'faad', aac => 'faad', ape => 'mac', wvp => 'wvunpack');
 # types sox is told explicitly (-t) instead of guessing from the file
 my %SOX_TYPE = (flc => 'flac', mp3 => 'mp3');
 my %EXT = (flac => 'flc', flc => 'flc', mp3 => 'mp3', wav => 'wav', aif => 'aif', aiff => 'aif',
@@ -92,7 +94,29 @@ sub item {
 	return undef unless defined $type && exists $TYPES{$type};
 	my $bits = $a{bits} || ($type eq 'flc' ? flac_bits($it->{file}) : undef);
 	return { %$it, url => $a{url}, mtime => $a{mtime} // 0, size => $a{size} // 0, type => $type,
-		(defined $a{id} ? (id => $a{id}) : ()), ($bits ? (bits => $bits + 0) : ()) };
+		(defined $a{id} ? (id => $a{id}) : ()), ($bits ? (bits => $bits + 0) : ()), ($a{rate} ? (rate => $a{rate} + 0) : ()) };
+}
+
+# wav_is_mpeg($file) -> 1 when a .wav holds MP3 or MPEG audio (format 0x55 or 0x50, also in WAVE_FORMAT_EXTENSIBLE):
+# sox does not read that as WAV ("WAV file encoding `MP3' is not supported"), but reads it as MP3, as for an .mp3 in a RIFF wrapper
+sub wav_is_mpeg {
+	my ($file) = @_;
+	open my $fh, '<:raw', $file or return 0;
+	my $n = read $fh, my $h, 4096;
+	close $fh;
+	return 0 unless ($n // 0) >= 12 && substr($h, 0, 4) eq 'RIFF' && substr($h, 8, 4) eq 'WAVE';
+	my $at = 12;
+	while ($at + 8 <= length $h) {
+		my ($id, $size) = (substr($h, $at, 4), unpack 'V', substr($h, $at + 4, 4));
+		if ($id eq 'fmt ') {
+			return 0 if $at + 10 > length $h;
+			my $tag = unpack 'v', substr($h, $at + 8, 2);
+			$tag = unpack 'v', substr($h, $at + 32, 2) if $tag == 0xFFFE && $at + 34 <= length $h;    # the subformat GUID
+			return $tag == 0x55 || $tag == 0x50 ? 1 : 0;
+		}
+		$at += 8 + $size + ($size % 2);
+	}
+	return 0;
 }
 
 # flac_bits($file) -> bits per sample from the FLAC STREAMINFO block, or undef (when the library does not know)
@@ -138,7 +162,9 @@ sub build {
 	#    FLAC and MP3 are named with -t, because sox goes by the extension and the header: some .mp3 files
 	#    are MP3 inside a WAV (RIFF) wrapper ("WAV file encoding `MP3' is not supported"), and a FLAC with a
 	#    short 8.3 name such as 06-THE~1.FLA has an extension sox does not know.
-	my @sox = ($a{sox}, '-V1', '-D', (@dec ? ('--ignore-length', '-t', 'wav', '-') : (($SOX_TYPE{$type} ? ('-t', $SOX_TYPE{$type}) : ()), $it->{file})),
+	#    A .wav with MP3 inside is read as MP3 too.
+	my $sox_type = $SOX_TYPE{$type} // ($type eq 'wav' && wav_is_mpeg($it->{file}) ? 'mp3' : undef);
+	my @sox = ($a{sox}, '-V1', '-D', (@dec ? ('--ignore-length', '-t', 'wav', '-') : (($sox_type ? ('-t', $sox_type) : ()), $it->{file})),
 		'-t', 'wav', '-e', 'signed', '-b', '16', '-c', '2', '-');
 	push @sox, 'trim', _num($it->{start}), (defined $it->{end} ? '=' . _num($it->{end}) : ()) if defined $it->{start};
 	push @sox, 'rate', '-m', DSD_RATE, 'sinc', '-24k' if ($TYPES{$type} // 0) == 1;
@@ -149,8 +175,11 @@ sub build {
 	# 3. mono for the waveform. lowpass before the fast conversion: 'rate -q' has no anti-alias filter, so
 	#    ultrasonic noise (PCM copied from SACD) would end up in the waveform as an almost constant level
 	#    near full scale. 10 kHz is below the Nyquist frequency of every input and enough for the display.
+	#    A track at 20 kHz or less (an MP3 at 16 kHz) has nothing above 10 kHz, and sox refuses a lowpass at or above
+	#    half the rate ("frequency must be less than half the sample-rate"): no lowpass then. DSD is 88.2 kHz here.
+	my $low = ($TYPES{$type} // 0) == 1 || !$it->{rate} || $it->{rate} > 2 * LOWPASS;
 	my @mono = ($a{sox}, '-V1', '--ignore-length', '-t', 'wav', '-', '-t', 'raw', '-e', 'signed', '-b', '16', '-c', '1', '-',
-		'lowpass', LOWPASS, 'rate', '-q', Plugins::Waveform::Wave::RATE());
+		($low ? ('lowpass', LOWPASS) : ()), 'rate', '-q', Plugins::Waveform::Wave::RATE());
 	my @perl = ($a{perl}, '-I', $a{root}, '-MPlugins::Waveform::Wave', '-e', 'Plugins::Waveform::Wave::main()', '--', $a{out});
 	# no 'set -o pipefail' (dash and older busybox lack it): the Worker judges success by the output file
 	return join(' | ', map { join ' ', map { shell_quote($_) } @nice, @$_ } grep { @$_ } \@dec, \@sox, \@dr, \@mono, \@perl);
