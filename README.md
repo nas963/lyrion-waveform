@@ -61,3 +61,7 @@ Then enable **Waveform** and restart LMS.
 - `tools/build-release.py <version>` builds the release zip and `repo.xml`.
 
 License: GPL-2.0.
+
+## Credits
+
+Reading `alcx` and `mp4x` files, MP3 inside a `.wav` and tracks at 20 kHz or less comes from Tigo's WaveformTigo, a fork of this plugin.
