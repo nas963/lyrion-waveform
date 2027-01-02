@@ -22,11 +22,13 @@
     var RETRY_MS = 3000;       // ... then every 3 s (hi-res, DSD)
     var RETRY_LIMIT = 75;      // ... about 3.5 minutes in all
     var CACHE = 20;            // waveforms kept in memory
+    var NEXT_AGAIN = 15;       // s before the end of the track: look again which track is next
     var BAR_PX = 5;            // step between bars (bar 3 px, gap 2 px)
 
     var waves = {};            // url -> { state: loading|wait|ok|none, rms, max, tries, retry }
     var order = [];
     var np = null;
+    var nextKey = "";          // the queue state the next track was last asked for
 
     function globalType(name) {
         try {
@@ -115,6 +117,38 @@
             w.retry = Date.now() + 4 * RETRY_MS;
         });
         return w;
+    }
+
+    // The next track's waveform is fetched while the current track plays, so the wave does not disappear when the
+    // track changes. Asked once per track and queue state, and again shortly before the end, in case the queue
+    // was reordered. Only one request for the waveform itself: if it is still being computed, load() goes on
+    // asking when the track starts.
+    function preloadNext(ps, cur) {
+        var q = ps.playlist;
+        var player = np.$store && np.$store.state.player;
+        if (!q || !player || !(q.count > 1) || !(q.current >= 0) || 1 == q.repeat) {
+            return;
+        }
+        var next = q.current + 1;
+        if (next >= q.count) {
+            if (2 != q.repeat) {
+                return;
+            }
+            next = 0;
+        }
+        var ending = cur.duration > 0 && (100 - (+cur.pospc || 0)) * cur.duration / 100 < NEXT_AGAIN;
+        var key = [player.id, cur.url, q.current, q.count, q.shuffle, q.repeat, ending].join("|");
+        if (key == nextKey) {
+            return;
+        }
+        nextKey = key;
+        lmsCommand(player.id, ["status", next, 1, "tags:u"]).then(function (resp) {
+            var res = (resp && resp.data && resp.data.result) || {};
+            var url = res.playlist_loop && res.playlist_loop[0] && res.playlist_loop[0].url;
+            if (url && !waves[url]) {
+                load(url);
+            }
+        }).catch(function () {});
     }
 
     function addStyle() {
@@ -253,6 +287,9 @@
             // local files, and streams whose waveform the VU meter service recorded (anything else: "none")
             var w = url ? load(url) : null;
             var on = !!(w && "ok" == w.state);
+            if (w && "loading" != w.state) {
+                preloadNext(ps, cur);
+            }
             var bars = document.querySelectorAll(".pbar");
             var any = false;
             for (var i = 0; i < bars.length; ++i) {
